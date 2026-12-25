@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WCA Wrapped</title>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;900&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--fg:#14121f}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14121f;--fg:#fff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Figtree,system-ui,sans-serif}
+main,header{max-width:960px;margin:auto;padding:24px 16px}
+h1,h2,b{font-family:Unbounded,Impact,sans-serif;line-height:1.1}
+h1{font-size:clamp(2.4rem,10vw,5.5rem);margin:24px 0}
+.cube{display:grid;grid-template-columns:repeat(3,22px);gap:3px}.cube i{height:22px;border-radius:4px}
+.search{position:relative;max-width:540px}
+input,select{font:inherit;padding:14px;border:3px solid var(--fg);border-radius:10px;background:var(--bg);color:var(--fg)}
+input{width:100%}
+ul{position:absolute;z-index:2;left:0;right:0;margin:4px 0;padding:0;list-style:none;background:var(--bg);border:2px solid var(--fg);border-radius:10px;max-height:320px;overflow:auto}
+ul:empty{display:none}
+li{padding:10px 14px;cursor:pointer}li[aria-selected=true],li:hover{background:#ffd500;color:#14121f}
+section{padding:28px 20px;margin:16px 0;border-radius:18px;color:#fff;background:#0046ad}
+.y{background:#ffd500;color:#14121f}.r{background:#b7102f}.g{background:#00663e}.o{background:#ff6a13;color:#14121f}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:24px 16px}
+.grid b{display:block;font-size:2rem;overflow-wrap:anywhere}.grid .t b{font-size:1.15rem}
+small{display:block;opacity:.85}
+.bars{display:flex;gap:4px;align-items:flex-end;height:140px;margin-top:24px}
+.bars div{flex:1;text-align:center;font-size:12px}.bars i{display:block;background:currentColor;border-radius:4px 4px 0 0}
+.type{font-size:clamp(1.8rem,7vw,3.5rem);display:block;margin-bottom:8px}
+.wrap{overflow-x:auto}
+td,th{padding:6px 10px;text-align:left;white-space:nowrap}
+.tl{border-left:4px solid currentColor;padding:0 0 16px 14px}
+.heat{display:grid;grid-template-rows:repeat(7,12px);grid-auto-flow:column;grid-auto-columns:12px;gap:2px}
+.heat i{background:#8884;border-radius:2px}
+svg{width:100%;height:90px}
+.card{border:2px solid currentColor;border-radius:12px;padding:12px;margin:12px 0}
+summary{cursor:pointer;font:700 1.2rem Unbounded,sans-serif}
+.h{display:grid;grid-template-columns:11em 1fr 3em;gap:8px;font-size:13px}
+.h i{background:currentColor;border-radius:3px;margin:3px 0}
+.bts{background:#1c1d2e}.bts small,.bts h2{color:#b4a7e6}
+.bts button{font:inherit;padding:10px 14px;margin:4px;border-radius:8px;cursor:pointer}
+</style></head><body>
+<header>
+<div class="cube" aria-hidden="true"></div>
+<h1>WCA Wrapped</h1>
+<div class="search"><input id="q" placeholder="Enter a name or WCA ID" autocomplete="off" aria-label="Name or WCA ID" role="combobox" aria-controls="list" aria-expanded="false"><ul id="list" role="listbox"></ul></div>
+<p><label>Year <select id="year"></select></label></p>
+<p id="status" role="status"></p>
+</header>
+<main id="out"></main>
+<script>
+const API='https://www.worldcubeassociation.org/api/v0';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=async(p,o)=>{const r=await fetch(API+p,o);if(!r.ok)throw Error(r.status);return r.json()};
+$('.cube').innerHTML=['#b7102f','#0046ad','#ffd500','#00a060','#ff6a13','#b7102f','#0046ad','#ffd500','#00a060'].map(c=>`<i style="background:${c}"></i>`).join('');
+for(let y=2026;y>=2003;y--)$('#year').add(new Option(y,y));
+
+/* Autocomplete */
+let hits=[],sel=0,timer,ctl,current;
+const draw=()=>{$('#list').innerHTML=hits.map((p,i)=>`<li role="option" data-i="${i}" aria-selected="${i==sel}">${esc(p.name)}<small>${esc(p.wca_id)}, ${esc(country(p.country_iso2))}</small></li>`).join('');$('#q').setAttribute('aria-expanded',hits.length>0)};
+const country=c=>{try{return new Intl.DisplayNames(['en'],{type:'region'}).of(c)}catch{return c||''}};
+$('#q').oninput=e=>{clearTimeout(timer);ctl?.abort();hits=[];draw();const q=e.target.value.trim();if(q.length<2)return;
+ timer=setTimeout(async()=>{ctl=new AbortController;try{const d=await get('/search/users?persons_table=true&q='+encodeURIComponent(q),{signal:ctl.signal});hits=d.result.filter(p=>p.wca_id).slice(0,8);sel=0;draw();$('#status').textContent=hits.length?'':'No competitor found. Check the spelling or WCA ID.'}catch(err){if(err.name!='AbortError')$('#status').textContent='Search couldn’t reach the WCA. Try again in a moment.'}},250)};
+$('#q').onkeydown=e=>{if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();if(hits.length){sel=(sel+(e.key=='ArrowDown'?1:-1)+hits.length)%hits.length;draw()}}
+ else if(e.key=='Enter'){const v=e.target.value.trim().toUpperCase();if(hits[sel])pick(hits[sel].wca_id);else if(/^\d{4}[A-Z]{4}\d\d$/.test(v))pick(v)}
+ else if(e.key=='Escape'){hits=[];draw()}};
+$('#list').onclick=e=>{const li=e.target.closest('li');if(li)pick(hits[li.dataset.i].wca_id)};
+$('#year').onchange=()=>current&&render();
+
+async function pick(id){clearTimeout(timer);ctl?.abort();hits=[];draw();$('#q').value=id;$('#out').innerHTML='';$('#status').textContent='Unwrapping…';current=null;
+ try{const [info,results,comps]=await Promise.all(['','/results','/competitions'].map(x=>get('/persons/'+id+x)));
+  if($('#q').value!=id)return;current={info,results,comps};render()}
+ catch{$('#status').textContent='Couldn’t load that profile. Check the ID and try again.'}}
+
+/* Data helpers */
+const EV={'333':'3x3','222':'2x2','444':'4x4','555':'5x5','666':'6x6','777':'7x7','333bf':'3x3 Blindfolded','333fm':'Fewest Moves','333oh':'One-Handed',clock:'Clock',minx:'Megaminx',pyram:'Pyraminx',skewb:'Skewb',sq1:'Square-1','444bf':'4x4 Blindfolded','555bf':'5x5 Blindfolded','333mbf':'Multi-Blind','333ft':'With Feet',magic:'Magic',mmagic:'Master Magic','333mbo':'Old Multi-Blind'};
+const POP=['333','222','333oh','444','pyram','skewb','555','clock','sq1','minx','666','777','333bf','333fm','444bf','333mbf','555bf','333ft','magic','mmagic','333mbo'];
+const CONT={Africa:'DZ AO BJ BW BF BI CM CV CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR LY MG MW ML MR MU MA MZ NA NE NG RW ST SN SC SL SO ZA SS SD TZ TG TN UG ZM ZW',Asia:'AF AM AZ BH BD BT BN KH CN GE HK IN ID IR IQ IL JP JO KZ KW KG LA LB MO MY MV MN MM NP KP OM PK PS PH QA SA SG KR LK SY TW TJ TH TL TM AE UZ VN YE',Europe:'AL AD AT BY BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IT XK LV LI LT LU MT MD MC ME NL MK NO PL PT RO RU SM RS SK SI ES SE CH TR UA GB VA',Oceania:'AU FJ KI MH FM NR NZ PW PG WS SB TO TV VU',Americas:'AG AR BS BB BZ BO BR CA CL CO CR CU DM DO EC SV GD GT GY HT HN JM MX NI PA PY PE KN LC VC SR TT US UY VE PR'};
+const cont=c=>Object.keys(CONT).find(k=>CONT[k].split(' ').includes(c));
+const ROUND={h:0,0:0,d:1,1:1,b:5,2:2,e:2,g:2,3:3,c:6,f:6};
+const day=s=>Date.parse(s)/864e5;
+const date=s=>new Date(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+const uniq=a=>new Set(a).size;
+const count=(a,f)=>a.reduce((m,x)=>(m[f(x)]=(m[f(x)]||0)+1,m),{});
+const topOf=(o,dir=1)=>Object.entries(o).sort((a,b)=>dir*(b[1]-a[1]))[0];
+function time(v,e,avg){if(v<=0)return 'DNF';if(e=='333fm')return (avg?(v/100).toFixed(2):v)+' moves';
+ if(e=='333mbf'){const miss=v%100,d=99-Math.floor(v/1e7),t=Math.floor(v/100)%1e5;return `${d+miss}/${d+2*miss} in ${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`}
+ const m=Math.floor(v/6000),s=((v%6000)/100).toFixed(2);return m?m+':'+s.padStart(5,'0'):s}
+
+function render(){
+ const {info,results,comps}=current,Y=+$('#year').value,p=info.person;
+ const byId=Object.fromEntries(comps.map(c=>[c.id,c]));
+ const all=results.filter(r=>byId[r.competition_id]).sort((a,b)=>day(byId[a.competition_id].start_date)-day(byId[b.competition_id].start_date)||(ROUND[a.round_type_id]??3)-(ROUND[b.round_type_id]??3));
+ const yr=r=>+byId[r.competition_id].start_date.slice(0,4);
+ const rs=all.filter(r=>yr(r)==Y),old=all.filter(r=>yr(r)<Y);
+ const ids=new Set(rs.map(r=>r.competition_id));
+ const cs=comps.filter(c=>ids.has(c.id)).sort((a,b)=>day(a.start_date)-day(b.start_date));
+ if(!cs.length){const ys=[...new Set(all.map(yr))].join(', ');$('#out').innerHTML='';$('#status').textContent=`${p.name} has no official results in ${Y}. Years with results: ${ys||'none'}.`;behind({info,Y});return}
+ $('#status').textContent='';
+ const home=p.country_iso2,end=c=>c.end_date||c.start_date;
+ const events=[...new Set(rs.map(r=>r.event_id))];
+ const series=c=>c.name.replace(/\b(19|20)\d\d\b/g,'').trim();
+ const before=comps.filter(c=>+c.start_date.slice(0,4)<Y),seen=new Set(before.map(series));
+ const venue=c=>(c.venue||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1')+'|'+c.city;
+ const gaps=cs.slice(1).map((c,i)=>Math.max(0,day(c.start_date)-day(end(cs[i]))));
+ const months=Array(12).fill(0);cs.forEach(c=>months[+c.start_date.slice(5,7)-1]++);
+ const MN='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+ const solves=rs.flatMap(r=>r.attempts||[]);
+ const comp=c=>`${esc(c.name)}<small>${date(c.start_date)}, ${esc(c.city)}</small>`;
+ const res=r=>`${EV[r.event_id]} ${r.best>0?time(r.best,r.event_id):'DNF'}<small>${esc(byId[r.competition_id].name)}</small>`;
+
+ /* PBs, counted chronologically over the whole career */
+ const best={},pbs={};let pbTotal=0;
+ all.forEach(r=>['best','average'].forEach(k=>{const v=r[k],key=r.event_id+k;if(v>0&&(!best[key]||v<=best[key])){best[key]=v;if(yr(r)==Y){pbs[r.event_id]=(pbs[r.event_id]||0)+1;pbTotal++}}}));
+ const improved={},cons={};
+ events.filter(e=>e!='333mbf').forEach(e=>{
+  const min=(a,k)=>Math.min(...a.filter(r=>r.event_id==e&&r[k]>0).map(r=>r[k]));
+  for(const k of ['average','best']){const a=min(old,k),b=min(rs,k);if(isFinite(a)&&isFinite(b)){if(b<a)improved[e]=(a-b)/a*100;break}}
+  const t=rs.filter(r=>r.event_id==e).flatMap(r=>r.attempts||[]).filter(v=>v>0);
+  if(t.length>=5){const m=t.reduce((a,b)=>a+b)/t.length;cons[e]=Math.sqrt(t.reduce((a,v)=>a+(v-m)**2,0)/t.length)/m*100}});
+ const rounds=count(rs,r=>r.event_id);
+ const entered=count([...new Set(rs.map(r=>r.event_id+' '+r.competition_id))],s=>s.split(' ')[0]);
+ const recs=count(rs.flatMap(r=>[r.regional_single_record,r.regional_average_record].filter(Boolean).map(()=>r.event_id)),x=>x);
+ const rank=(field,types=['single','average'])=>{let b;for(const [e,v] of Object.entries(info.personal_records||{}))if(events.includes(e))types.forEach(t=>{const n=v[t]?.[field];if(n>0&&(!b||n<b[1]))b=[e,n,t]});return b};
+ const rankText=x=>x?`${EV[x[0]]}<small>#${x[1]} by ${x[2]}, current all-time rank</small>`:'No ranking';
+ const sig=topOf(Object.fromEntries(events.map(e=>{const n=Math.min(...['single','average'].map(t=>info.personal_records?.[e]?.[t]?.country_rank||1e6));return[e,entered[e]/cs.length/Math.log10(n+10)]})));
+ const pair=[...events].sort((a,b)=>POP.indexOf(b)-POP.indexOf(a)).slice(0,2);
+ const ev=(o,f,none,dir)=>{const x=topOf(o,dir);return x?`${EV[x[0]]}<small>${f(x[1])}</small>`:none};
+
+ /* Personality: the first matching label is the headline */
+ const share=list=>rs.filter(r=>list.includes(r.event_id)).length/rs.length;
+ const abroad=cs.filter(c=>c.country_iso2!=home).length;
+ const prevEnd=before.length?Math.max(...before.map(c=>day(end(c)))):null;
+ const longBreak=Math.max(0,...gaps,prevEnd?day(cs[0].start_date)-prevEnd:0);
+ const types=[
+  ['The Comeback Kid',longBreak>=180,`Returned after ${longBreak} days away.`],
+  ['The Traveler',uniq(cs.map(c=>c.country_iso2))>=3,`Competed in ${uniq(cs.map(c=>c.country_iso2))} countries.`],
+  ['The Grinder',cs.length>=12,`${cs.length} competitions in one year.`],
+  ['The Specialist',topOf(rounds)[1]/rs.length>=.4,`${EV[topOf(rounds)[0]]} was ${Math.round(topOf(rounds)[1]/rs.length*100)}% of your rounds.`],
+  ['The All-Rounder',events.length>=12,`${events.length} different events.`],
+  ['The PB Machine',pbTotal/rs.length>=.5,`${pbTotal} PBs from ${rs.length} results.`],
+  ['The Big Cube Enthusiast',share(['444','555','666','777'])>=.3,'Big cubes filled your schedule.'],
+  ['The Side Quest Enjoyer',share(['clock','sq1','minx','333fm','333bf','444bf','555bf','333mbf'])>=.4,'The less crowded events are your thing.'],
+  ['The Speed Demon',share(['222','333','333oh','pyram','skewb'])>=.6,'Fast events made up most of your year.']];
+ const match=types.filter(t=>t[1]);if(!match.length)match.push(['The Cuber',1,'A balanced year with a bit of everything.']);
+
+ const grid=(a,cls='')=>`<div class="grid ${cls}">${a.map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join('')}</div>`;
+ const sec=(cls,title,body)=>`<section class="${cls}"><h2>${title}</h2>${body}</section>`;
+ const heavy=Math.max(...months);
+ $('#out').innerHTML=
+ sec('',`${esc(p.name)}’s ${Y} in cubing`,grid([['Competitions',cs.length],['Countries',uniq(cs.map(c=>c.country_iso2))],['Cities',uniq(cs.map(c=>c.city+c.country_iso2))],['Venues',uniq(cs.map(venue))],['Competition days',cs.reduce((a,c)=>a+day(end(c))-day(c.start_date)+1,0)],['Events competed in',events.length]]))+
+ sec('y','On the timer',grid([['Successful official solves',solves.filter(v=>v>0).length],['DNF attempts',solves.filter(v=>v==-1).length],['Official averages and means',rs.filter(r=>r.average>0).length],['Official results (rounds)',rs.length],['Different WCA events attempted',events.length],['New events this year',events.filter(e=>!old.some(r=>r.event_id==e)).length]]))+
+ sec('g','Where you went',grid([['First-time competitions (new series name)',cs.filter(c=>!seen.has(series(c))).length],['Outside your home country',abroad],['Outside your home continent',cont(home)?cs.filter(c=>cont(c.country_iso2)&&cont(c.country_iso2)!=cont(home)).length:'Unknown']]))+
+ sec('r','Your calendar',grid([['Months with a competition',months.filter(Boolean).length],['Longest gap',gaps.length?Math.max(...gaps)+' days':'Only one comp'],['Shortest gap',gaps.length?Math.min(...gaps)+' days':'Only one comp'],['Busiest month',months.map((n,i)=>n==heavy?MN[i]:0).filter(Boolean).join(', ')]])+
+  `<div class="bars">${months.map((n,i)=>`<div>${n||''}<i style="height:${n/heavy*90}px"></i>${MN[i]}</div>`).join('')}</div>`)+
+ sec('o','Bookends',grid([['First competition',comp(cs[0])],['Last competition',comp(cs.at(-1))],['First official result',res(rs[0])],['Last official result',res(rs.at(-1))]],'t'))+
+ sec('','Your cubing identity',`<b class="type">${match[0][0]}</b><p>${match[0][2]}${match.length>1?' Also: '+match.slice(1).map(t=>t[0]).join(', ')+'.':''}</p>`+grid([
+  ['Most-competed event',ev(rounds,n=>n+' rounds')],
+  ['Favourite event',ev(entered,n=>`Entered at ${n} of ${cs.length} competitions`)],
+  ['Signature event',`${EV[sig[0]]}<small>Participation weighted by national rank</small>`],
+  ['Strongest by world ranking',rankText(rank('world_rank'))],
+  ['Strongest by continental ranking',rankText(rank('continent_rank'))],
+  ['Strongest by national ranking',rankText(rank('country_rank'))],
+  ['Most competitive nationally (averages)',rankText(rank('country_rank',['average']))],
+  ['Most improved',ev(improved,n=>n.toFixed(1)+'% off your old PB','No PB improvement on an earlier year')],
+  ['Most consistent',ev(cons,n=>`Solves vary by ${n.toFixed(1)}%`,'Needs 5 solves in an event',-1)],
+  ['Least attempted',ev(rounds,n=>n+' rounds',undefined,-1)],
+  ['Most PBs',ev(pbs,n=>n+' PB singles and averages','No PBs this year')],
+  ['Most records broken',ev(recs,n=>n+' records','No records this year')],
+  ['Most unusual combination',pair.length>1?`${EV[pair[0]]} + ${EV[pair[1]]}<small>Your two least common events</small>`:'Only one event']],'t'));
+more({info,p,Y,all,rs,cs,comps,byId,home,grid,sec});
+extra({info,Y,all,rs,cs,byId,grid,sec});
+social({info,Y,all,rs,cs,comps,byId,grid,sec});
+places({info,Y,all,rs,cs,comps,byId,grid,sec});
+experience({info,Y,all,rs,cs,byId,grid,sec});
+behind({info,Y});
+}
+/* Milestones in hundredths of a second (1000 = 10s). Edit these as you like. */
+const TH={'333':[3000,2000,1500,1000,800,700,600,500],'222':[1000,500,300,200],'444':[6000,4500,4000,3000],'555':[12000,9000,6000,5000],'666':[18000,12000,9000],'777':[24000,18000,12000],'333oh':[3000,2000,1500,1000],pyram:[1000,500,300],skewb:[1000,500,300],clock:[1000,700,500],sq1:[3000,2000,1000],minx:[12000,9000,6000],'333bf':[12000,6000,3000]};
+const cache={};
+
+async function more({info,p,Y,all,rs,cs,comps,byId,home,grid,sec}){
+ const box=document.createElement('div');box.textContent='Loading competition details…';$('#out').append(box);
+ for(let i=0;i<cs.length;i+=4)await Promise.all(cs.slice(i,i+4).map(async c=>{try{cache[c.id]??=await get('/competitions/'+c.id+'/competitors')}catch{}}));
+ const MN='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+ const size=c=>cache[c.id]?.length, name=c=>c?esc(c.name):'None';
+ const pick1=(list,f,dir=1)=>list.filter(x=>Number.isFinite(f(x))).sort((a,b)=>dir*(f(b)-f(a)))[0];
+ const show=(c,text)=>c?`${name(c)}<small>${text}</small>`:'Not available';
+ const most=(list,f)=>{const x=list.length&&topOf(count(list,f));return x?`${esc(x[0])}<small>${x[1]} times</small>`:'None'};
+ const venue=c=>(c.venue||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1');
+ const series=c=>c.name.replace(/\b(19|20)\d\d\b/g,'').trim();
+
+ /* Every PB in the career, in order */
+ const best={},last={},pbAll=[];
+ all.forEach(r=>['best','average'].forEach(k=>{const v=r[k],e=r.event_id,key=e+k,c=byId[r.competition_id],d=day(c.start_date);
+  if(v>0&&(!best[key]||v<=best[key])){const prev=best[key];pbAll.push({r,e,k,v,prev,c,d,gap:last[e]?d-last[e]:0,
+   abs:prev&&e!='333mbf'?prev-v:NaN,pct:prev&&e!='333mbf'?(prev-v)/prev*100:NaN});best[key]=v;last[e]=d}}));
+ const pb=pbAll.filter(x=>+x.c.start_date.slice(0,4)==Y),S=pb.filter(x=>x.k=='best'),A=pb.filter(x=>x.k=='average');
+ const at=c=>pb.filter(x=>x.c.id==c.id), res=c=>rs.filter(r=>r.competition_id==c.id);
+ const label=x=>x?`${EV[x.e]} ${x.k=='best'?'single':'average'} ${time(x.v,x.e,x.k=='average')}<small>${name(x.c)}, ${date(x.c.start_date)}</small>`:'None';
+ const gain=(x,pct)=>x?label(x)+`<small>${pct?x.pct.toFixed(1)+'% faster':time(x.abs,x.e,x.k=='average')+' better'}</small>`:'None';
+
+ /* Competitions */
+ const podium=c=>res(c).filter(r=>['f','c'].includes(r.round_type_id)&&r.pos<=3&&r.best>0);
+ const records=c=>res(c).flatMap(r=>[r.regional_single_record,r.regional_average_record].filter(Boolean).map(t=>t+' in '+EV[r.event_id]));
+ const nat=(c,same)=>cache[c.id]?.filter(x=>(x.country_iso2==home)==same).length;
+ const geo=c=>[c.latitude_degrees,c.longitude_degrees];
+ const homes=comps.filter(c=>c.country_iso2==home&&c.latitude_degrees!=null);
+ const mid=i=>homes.map(c=>geo(c)[i]).sort((a,b)=>a-b)[homes.length>>1];
+ const km=c=>{if(!homes.length||c.latitude_degrees==null)return NaN;const R=Math.PI/180,[a,b]=geo(c),h=Math.sin((a-mid(0))*R/2)**2+Math.cos(a*R)*Math.cos(mid(0)*R)*Math.sin((b-mid(1))*R/2)**2;return 12742*Math.asin(Math.sqrt(h))};
+ const card=(title,f,unit,dir)=>{const c=pick1(cs,f,dir);return[title,show(c,c&&Math.round(f(c))+' '+unit)]};
+ const sizes=cs.map(size).filter(Boolean);
+ const people=k=>uniq(cs.flatMap(c=>(c[k]||[]).map(x=>x.wca_id||x.name)));
+ const table=o=>Object.entries(o).map(([k,v])=>`${esc(k)}: ${v}`).join('<br>');
+ const strong=Object.entries(info.personal_records||{}).filter(([e,v])=>v.single&&rs.some(r=>r.event_id==e&&r.best>0)).sort((a,b)=>a[1].single.country_rank-b[1].single.country_rank)[0]?.[0];
+ const top1=strong&&pick1(rs.filter(r=>r.event_id==strong&&r.best>0),r=>r.best,-1);
+ const place=pick1(rs.filter(r=>r.best>0&&['f','c'].includes(r.round_type_id)),r=>r.pos,-1);
+ const rec=cs.find(c=>records(c).length);
+
+ /* Streaks */
+ const months=Array(12).fill(0),pbm=Array(12).fill(0);
+ cs.forEach(c=>months[+c.start_date.slice(5,7)-1]++);pb.forEach(x=>pbm[+x.c.start_date.slice(5,7)-1]++);
+ let run=0,inRun=0,bestRun=0,off=0,maxOff=0;
+ months.forEach(n=>{if(n){run++;inRun+=n;off=0;bestRun=Math.max(bestRun,inRun)}else{run=inRun=0;maxOff=Math.max(maxOff,++off)}});
+ const weeks=[...new Set(cs.map(c=>Math.floor((day(c.start_date)+3)/7)))];let w=1,wk=1;
+ weeks.slice(1).forEach((x,i)=>{w=x==weeks[i]+1?w+1:1;wk=Math.max(wk,w)});
+ const starts=comps.map(c=>day(c.start_date));
+
+ const comp2=sec('g','Your competitions',grid([
+  ['Attended as a competitor',cs.length],['Most attended series',most(cs,series)],['Most visited venue',most(cs.filter(venue),venue)],
+  ['Most visited city',most(cs,c=>c.city)],['Most visited country',most(cs,c=>country(c.country_iso2))],
+  ['By country',table(count(cs,c=>country(c.country_iso2)))],['By continent',table(count(cs,c=>cont(c.country_iso2)||'Other'))],
+  ['Different organizers',people('organizers')],['Different delegates',people('delegates')],
+  ['Average competitors',sizes.length?Math.round(sizes.reduce((a,b)=>a+b,0)/sizes.length):'Not available']],'t'))+
+ sec('o','Competition highlights',grid([
+  card('Biggest',size,'competitors'),card('Smallest',size,'competitors',-1),
+  card('Most events held',c=>c.event_ids?.length,'events'),card('Fewest events held',c=>c.event_ids?.length,'events',-1),
+  card('Most from your country',c=>nat(c,true),'competitors'),card('Most international',c=>nat(c,false),'visitors'),
+  card('Furthest away',km,'km from your usual area'),['First',name(cs[0])],['Last',name(cs.at(-1))],
+  card('Most successful',c=>podium(c).length*100+at(c).length,'points (100 per podium, 1 per PB)'),
+  card('Lowest PB conversion',c=>at(c).length/res(c).length*100,'PBs per 100 results',-1),
+  card('Most PBs',c=>at(c).length,'PBs'),card('Most improvement',c=>at(c).reduce((a,x)=>a+(x.pct||0),0),'total % gained'),
+  card('Most events entered',c=>uniq(res(c).map(r=>r.event_id)),'events'),
+  ['Highest placing',place?`#${place.pos} in ${EV[place.event_id]}<small>${name(byId[place.competition_id])}</small>`:'None'],
+  ['Best single in your strongest event',top1?`${EV[strong]} ${time(top1.best,strong)}<small>${name(byId[top1.competition_id])}</small>`:'None'],
+  ['Memorable milestone',rec?show(rec,records(rec)[0]):pb[0]?show(pb[0].c,'Your first PB of the year'):'None']],'t'))+
+ sec('','Timeline',cs.map(c=>`<div class="tl"><b>${name(c)}</b><small>${date(c.start_date)}, ${esc(c.city)}, ${esc(country(c.country_iso2))}. ${size(c)??'?'} competitors.</small>Events: ${[...new Set(res(c).map(r=>EV[r.event_id]))].join(', ')}<br>PBs: ${at(c).length}. Records: ${records(c).join(', ')||'none'}.<br>Podiums: ${podium(c).map(r=>`#${r.pos} ${EV[r.event_id]}`).join(', ')||'none'}</div>`).join(''))+
+ sec('r','Streaks',grid([['Comps in your best run of consecutive months',bestRun],['Longest run of months without one',maxOff],['Consecutive competition weekends',wk],['Most in one month',Math.max(...months)],['Most in a calendar year (career)',Math.max(...Object.values(count(comps,c=>c.start_date.slice(0,4))))],['First to latest competition',Math.max(...starts)-Math.min(...starts)+' days']]));
+
+ /* Milestones */
+ const firsts=[],misses=[];
+ Object.entries(TH).forEach(([e,list])=>['best','average'].forEach(k=>list.forEach(t=>{
+  const hit=pbAll.find(x=>x.e==e&&x.k==k&&x.v<t),text=`sub-${t/100} ${EV[e]} ${k=='best'?'single':'average'}`;
+  if(hit){if(pb.includes(hit))firsts.push({text,hit})}
+  else rs.forEach(r=>{if(r.event_id==e&&r[k]>=t)misses.push({text,v:r[k],e,over:(r[k]-t)/t,t})})})));
+ const miss=pick1(misses,m=>m.over,-1);
+ const level=(title,test)=>{const x=pb.find(x=>test(x.r[x.k=='best'?'regional_single_record':'regional_average_record']));return[title,label(x)]};
+ const median=e=>{const v=rs.filter(r=>r.event_id==e).flatMap(r=>r.attempts||[]).filter(n=>n>0).sort((a,b)=>a-b);return v[v.length>>1]};
+ const surprise=pick1(S.filter(x=>x.e!='333mbf'),x=>(median(x.e)-x.v)/median(x.e));
+ const evTop=list=>list.length?(([e,n])=>`${EV[e]}<small>${n} PBs</small>`)(topOf(count(list,x=>x.e))):'None';
+
+ const pbSec=sec('y','Your personal bests',grid([
+  ['Single PBs',S.length],['Average PBs',A.length],['Total PBs',pb.length],['Events with a single PB',uniq(S.map(x=>x.e))],['Events with an average PB',uniq(A.map(x=>x.e))],
+  ['First PB of the year',label(pb[0])],['Last PB of the year',label(pb.at(-1))],['Most recent PB ever',label(pbAll.at(-1))],
+  ['Most single PBs',evTop(S)],['Most average PBs',evTop(A)],['Most combined PBs',evTop(pb)],
+  ['Biggest single improvement',gain(pick1(S,x=>x.pct),true)],['Biggest average improvement',gain(pick1(A,x=>x.pct),true)],
+  ['Largest percentage improvement',gain(pick1(pb,x=>x.pct),true)],
+  ['Largest time improvement',gain(pick1(pb.filter(x=>x.e!='333fm'),x=>x.abs),false)],
+  ['Most surprising (furthest below your median solve)',label(surprise)],
+  ['PB at your largest comp',label(pick1(pb,x=>size(x.c)))],['PB at your smallest comp',label(pick1(pb,x=>size(x.c),-1))],
+  ['Broke a year-long drought',label(pb.find(x=>x.gap>=365))],
+  ['Closest milestone miss',miss?`${time(miss.v,miss.e)}<small>${time(miss.v-miss.t,miss.e)} off ${miss.text}</small>`:'None'],
+  level('First national record',t=>t=='NR'),level('First continental record',t=>t&&t!='NR'&&t!='WR'),level('First world record',t=>t=='WR')],'t')+
+  '<h3>First-time milestones</h3>'+(firsts.map(f=>`<p>First ${f.text}: ${time(f.hit.v,f.hit.e)} at ${name(f.hit.c)}</p>`).join('')||'<p>No new milestones this year.</p>'));
+
+ /* Progression per event */
+ const t0=Date.UTC(Y,0,1)/864e5;
+ const prog=[...new Set(rs.map(r=>r.event_id))].filter(e=>e!='333mbf').map(e=>{
+  const rows=['best','average'].map(k=>{const list=pb.filter(x=>x.e==e&&x.k==k),old=pbAll.filter(x=>x.e==e&&x.k==k&&x.d<t0).at(-1),a=old?.v??list[0]?.v,b=list.at(-1)?.v??a;
+   return{k,list,a,b,f:v=>v?time(v,e,k=='average'):'none'}});
+  const vals=rows.flatMap(r=>[r.a,...r.list.map(x=>x.v)]).filter(Boolean),lo=Math.min(...vals),hi=Math.max(...vals);
+  const Yp=v=>85-(hi==lo?.5:(v-lo)/(hi-lo))*80;
+  const line=(r,i)=>{if(!r.a)return'';let v=r.a,pts=`0,${Yp(v)}`;r.list.forEach(x=>{const X=(x.d-t0)/366*300;pts+=` ${X},${Yp(v)} ${X},${Yp(x.v)}`;v=x.v});return`<polyline points="${pts} 300,${Yp(v)}" fill="none" stroke="currentColor" stroke-width="3" ${i?'stroke-dasharray="6 4"':''}/>`};
+  return`<h3>${EV[e]}</h3><div class="wrap"><table><tr><th></th><th>Start</th><th>End</th><th>Gained</th><th>%</th><th>PBs</th></tr>${rows.map(r=>`<tr><td>${r.k=='best'?'Single':'Average'}</td><td>${r.f(r.a)}</td><td>${r.f(r.b)}</td><td>${r.a>r.b?r.f(r.a-r.b):'0'}</td><td>${r.a?((r.a-r.b)/r.a*100).toFixed(1):'0'}</td><td>${r.list.length}</td></tr>`).join('')}</table></div><svg viewBox="0 0 300 90" preserveAspectRatio="none">${rows.map(line).join('')}</svg>`}).join('');
+
+ /* Heatmap and monthly chart */
+ const days=(Date.UTC(Y+1,0,1)/864e5)-t0;
+ const cells=Array.from({length:days},(_,i)=>{const d=t0+i,c=cs.find(c=>d>=day(c.start_date)&&d<=day(c.end_date||c.start_date)),n=c?at(c).length:0;
+  return`<i style="${i?'':`grid-row-start:${(new Date(d*864e5).getUTCDay()+6)%7+1};`}${c?`background:rgba(0,180,90,${Math.min(1,.25+n/8)})`:''}" title="${date(d*864e5)}${c?`: ${name(c)}, ${n} PBs`:''}"></i>`}).join('');
+ const max=Math.max(1,...pbm);
+
+ box.innerHTML=comp2+pbSec+sec('','Progression',"<p>Solid line: single. Dashed: average. Lower is faster.</p>"+prog)+
+  sec('g','PB calendar',`<div class="wrap"><div class="heat">${cells}</div></div><p>Darker squares mean more PBs at that competition.</p><div class="bars">${pbm.map((n,i)=>`<div>${n||''}<i style="height:${n/max*90}px"></i>${MN[i]}</div>`).join('')}</div>`);
+}
+function extra({info,Y,all,rs,cs,byId,grid,sec}){
+ const sum=a=>a.reduce((x,y)=>x+y,0), mean=a=>a.length?sum(a)/a.length:NaN;
+ const med=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+ const sd=a=>Math.sqrt(mean(a.map(v=>(v-mean(a))**2)));
+ const pos=a=>a.filter(v=>v>0), low=a=>a.length?Math.min(...a):NaN;
+ const when=r=>day(byId[r.competition_id].start_date), yr=r=>+byId[r.competition_id].start_date.slice(0,4);
+ const comp=r=>esc(byId[r.competition_id].name);
+ const t0=Date.UTC(Y,0,1)/864e5, past=all.filter(r=>yr(r)<=Y);
+ const E=[],overall=[];let total=0,dnf=0,dns=0,counting=0,dropped=0,clean=0,cleanMax=0;
+ rs.forEach(r=>{const a=(r.attempts||[]).filter(v=>v!=0);
+  a.forEach(v=>{if(v==-2){dns++;return}total++;if(v==-1){dnf++;clean=0}else cleanMax=Math.max(cleanMax,++clean)});
+  if(r.average!=0){const d=a.length==5?2:0;dropped+=d;counting+=a.length-d}});
+
+ const cards=[...new Set(rs.map(r=>r.event_id))].map(e=>{
+  const h=past.filter(r=>r.event_id==e),y=h.filter(r=>yr(r)==Y),old=h.filter(r=>yr(r)<Y);
+  const num=e!='333mbf',k=e=='333fm'?100:1;
+  const f=(v,a)=>Number.isFinite(v)&&v>0?time(a?Math.round(v):e=='333mbf'?v:Math.round(v),e,a):'none';
+  const att=y.flatMap(r=>(r.attempts||[]).filter(v=>v!=0));
+  const t=num?pos(att):[];overall.push(...(num&&e!='333fm'?t:[]));
+  const career=key=>{let b=Infinity,prevGap=0;const list=[];h.forEach(r=>{const v=r[key];if(v>0&&v<=b){if(yr(r)==Y)list.push({v,prev:b});b=v}});
+   const start=low(pos(old.map(r=>r[key])));return{list,start:Number.isFinite(start)?start:list[0]?.v,end:b,best:low(pos(y.map(r=>r[key])))}};
+  const s=career('best'),a=career('average');
+  const jump=(c,isAvg)=>{const d=num?Math.max(0,...c.list.filter(x=>Number.isFinite(x.prev)).map(x=>x.prev-x.v)):0;return d?f(d,isAvg):'none'};
+  let run=Infinity,beat=0,fast=0,streak=0;const m=med(t);
+  h.forEach(r=>(r.attempts||[]).forEach(v=>{if(v>0){if(yr(r)==Y){if(v<run&&Number.isFinite(run))beat++;fast=v<m?fast+1:0;streak=Math.max(streak,fast)}run=Math.min(run,v)}}));
+  const startPB=low(pos(old.map(r=>r.best)));
+  const perComp={};y.forEach(r=>{const v=r.average>0?r.average/k:r.best;if(v>0&&num)perComp[r.competition_id]=Math.min(v,perComp[r.competition_id]??Infinity)});
+  const pc=Object.entries(perComp).sort((x,z)=>x[1]-z[1]);
+  const av=num?pos(y.map(r=>r.average)):[];
+  const spread=num?y.map(r=>({r,v:pos(r.attempts||[])})).filter(x=>x.r.average>0&&x.v.length>2).map(x=>({r:x.r,c:sd(x.v)/mean(x.v)})).sort((x,z)=>x.c-z.c):[];
+  const first=low(pos(y.filter(r=>r.competition_id==y[0].competition_id).map(r=>r.average))),lastId=y.at(-1).competition_id,end=low(pos(y.filter(r=>r.competition_id==lastId).map(r=>r.average)));
+  let miles=0;(TH[e]||[]).forEach(x=>['best','average'].forEach(key=>{const hit=h.find(r=>r[key]>0&&r[key]<x);if(hit&&yr(hit)==Y)miles++}));
+  const under=(TH[e]||[]).map(x=>[x,t.filter(v=>v<x).length]).filter(x=>x[1]).map(x=>`sub-${x[0]/100}: ${x[1]}`).join(', ');
+
+  let hist='';
+  if(t.length>4){const sorted=[...t].sort((x,z)=>x-z),lo=sorted[0],step=Math.max(1,e=='333fm'?Math.ceil((sorted[Math.floor(t.length*.9)]-lo)/5):Math.ceil((sorted[Math.floor(t.length*.9)]-lo)/500)*100);
+   const bins=v=>{const b=Array(6).fill(0);v.forEach(x=>b[Math.max(0,Math.min(5,Math.floor((x-lo)/step)))]++);return b};
+   const lab=i=>i<5?`${f(lo+i*step)} to under ${f(lo+(i+1)*step)}`:`${f(lo+5*step)}+`;
+   const b=bins(t),max=Math.max(...b),ab=bins(av.map(v=>v/k));
+   hist=b.map((n,i)=>`<div class="h"><span>${lab(i)}</span><span><i style="display:block;height:12px;width:${n/max*100}%"></i></span>${n}</div>`).join('')+
+    `<p>Most common solve range: ${lab(b.indexOf(max))}.${av.length?` Most common average range: ${lab(ab.indexOf(Math.max(...ab)))}.`:''}</p>`}
+
+  const last=old.at(-1),nat=info.personal_records?.[e]?.single?.country_rank;
+  E.push({e,rounds:y.length,solves:t.length,pbs:s.list.length+a.list.length,nat,
+   imp:a.start&&a.list.length?(a.start-a.end)/a.start:s.start&&num?(s.start-s.end)/s.start:0,
+   cv:t.length>=5?sd(t)/mean(t):NaN,gapBack:last?when(y[0])-when(last):0,
+   gap:s.best>0&&a.best>0&&num?(a.best/k-s.best)/s.best:NaN});
+
+  return`<details class="card"><summary>${EV[e]}</summary>`+grid([
+   ['Competitions with a result',uniq(y.map(r=>r.competition_id))],['Successful solves',pos(att).length],['Averages / means',pos(y.map(r=>r.average)).length],
+   ['Single: start to end',`${f(s.start)} → ${f(s.end)}`],['Average: start to end',`${f(a.start,true)} → ${f(a.end,true)}`],
+   ['Best single of year',f(s.best)],['Best average of year',f(a.best,true)],['Single / average PBs',`${s.list.length} / ${a.list.length}`],
+   ['Biggest single improvement',jump(s)],['Biggest average improvement',jump(a,true)],
+   ['Best competition',pc[0]?esc(byId[pc[0][0]].name):'none'],['Worst competition',pc.length?esc(byId[pc.at(-1)[0]].name):'none'],
+   ['DNFs / DNSs',`${att.filter(v=>v==-1).length} / ${att.filter(v=>v==-2).length}`],
+   ['DNF rate',(att.filter(v=>v==-1).length/Math.max(1,att.filter(v=>v!=-2).length)*100).toFixed(1)+'%'],
+   ['Best single vs PB',num&&s.best>0?((s.best/s.end-1)*100).toFixed(1)+'% off':'n/a'],['New milestones',miles],
+   ['Mean / median solve',`${f(mean(t))} / ${f(m)}`],['Fastest / slowest',`${f(low(t))} / ${f(t.length?Math.max(...t):NaN)}`],
+   ['Within 5% / 10% of PB',`${t.filter(v=>v<=s.end*1.05).length} / ${t.filter(v=>v<=s.end*1.1).length}`],
+   ['Solves beating your previous PB',num?beat:'n/a'],['Solves beating start-of-year PB',num&&Number.isFinite(startPB)?t.filter(v=>v<startPB).length:'n/a'],
+   ['Faster than your median',t.length?Math.round(t.filter(v=>v<m).length/t.length*100)+'%':'n/a'],['Longest run under median',streak],
+   ['Mean / median average',`${f(mean(av),true)} / ${f(med(av),true)}`],['Best / worst average',`${f(low(av),true)} / ${f(av.length?Math.max(...av):NaN,true)}`],
+   ['Average deviation',av.length>1?f(sd(av),true):'n/a'],['First to last comp average',first&&end?(first>=end?f(first-end,true)+' faster':f(end-first,true)+' slower'):'n/a'],
+   ['Steadiest average',spread[0]?comp(spread[0].r):'n/a'],['Wildest average',spread.length?comp(spread.at(-1).r):'n/a'],
+   ['Solves under milestones',under||'none']],'t')+hist+'</details>';
+ }).join('');
+
+ const award=(title,key,dir=1,ok=x=>true)=>{const x=E.filter(x=>Number.isFinite(x[key])&&ok(x)).sort((a,b)=>dir*(b[key]-a[key]))[0];return[title,x?EV[x.e]:'No winner']};
+ const lastSeen={};past.forEach(r=>lastSeen[r.event_id]=when(r));
+ const neglected=Object.entries(lastSeen).sort((a,b)=>a[1]-b[1])[0];
+ const perMonth=count(rs.flatMap(r=>(r.attempts||[]).filter(v=>v!=0&&v!=-2).map(()=>byId[r.competition_id].start_date.slice(5,7))),x=>x);
+ const ranks=Object.entries(info.personal_records||{}).filter(([e])=>E.some(x=>x.e==e));
+ const R=v=>v?`${v.world_rank} / ${v.continent_rank} / ${v.country_rank}`:'none';
+ const byWorld=ranks.filter(x=>x[1].single).sort((a,b)=>a[1].single.world_rank-b[1].single.world_rank);
+
+ const d=document.createElement('div');
+ d.innerHTML=sec('r','Rankings today',`<p>Current all-time ranks (world / continent / national), not ${Y} movement.</p><div class="wrap"><table><tr><th>Event</th><th>Single</th><th>Average</th></tr>${ranks.map(([e,v])=>`<tr><td>${EV[e]}</td><td>${R(v.single)}</td><td>${R(v.average)}</td></tr>`).join('')}</table></div>`+
+   grid([['Best-ranked event',byWorld[0]?EV[byWorld[0][0]]:'none'],['Worst-ranked event',byWorld.length?EV[byWorld.at(-1)[0]]:'none']],'t'))+
+  sec('o','Your actual solving',grid([['Official attempts',total],['Mean solve, timed events',overall.length?time(Math.round(mean(overall)),'333'):'none'],['Median solve, timed events',overall.length?time(Math.round(med(overall)),'333'):'none'],
+   ['DNFs',`${dnf} (${(dnf/Math.max(1,total)*100).toFixed(1)}%)`],['DNSs',dns],['Counting / discarded in averages',`${counting} / ${dropped}`],['Longest DNF-free streak',cleanMax],
+   ['Solves per competition',(total/cs.length).toFixed(1)],['Solves by month',Object.entries(perMonth).sort().map(([m,n])=>`${m}/${Y}: ${n}`).join('<br>')]],'t')+'<p>Competition solves are a small sample, so treat these as highlights rather than a measure of skill.</p>')+
+  sec('g','Event awards',grid([award('Most improved','imp',1,x=>x.imp>0),award('Most consistent','cv',-1),award('Most competed','rounds'),award('Best ranked (national)','nat',-1),award('Most PBs','pbs',1,x=>x.pbs>0),
+   ['Most neglected',neglected?EV[neglected[0]]:'none'],award('Biggest comeback','gapBack',1,x=>x.gapBack>=180),award('Most unpredictable','cv'),
+   award('Smallest single to average gap','gap',-1),award('Largest single to average gap','gap')],'t'))+
+  sec('','Event by event','<p>Tap an event to open it.</p>'+cards);
+ $('#out').append(d);
+}
+const compResults={};
+
+async function social({info,Y,all,rs,cs,comps,byId,grid,sec}){
+ const box=document.createElement('div');box.textContent='Loading records and people… this can take a while.';$('#out').append(box);
+ for(let i=0;i<cs.length;i+=3)await Promise.all(cs.slice(i,i+3).map(async c=>{try{compResults[c.id]??=await get('/competitions/'+c.id+'/results')}catch{}}));
+ if(!box.isConnected)return;
+ const me=info.person.wca_id,home=info.person.country_iso2;
+ const final=r=>['f','c'].includes(r.round_type_id), podium=r=>final(r)&&r.pos<=3&&r.best>0;
+ const name=c=>c?esc(c.name):'None';
+ const first=(title,r,extra='')=>[title,r?`${name(byId[r.competition_id])}<small>${extra}${date(byId[r.competition_id].start_date)}, ${byId[r.competition_id].start_date.slice(0,4)}</small>`:'Not yet'];
+ const most=o=>Object.keys(o).length?topOf(o):null;
+ const type=t=>t=='WR'?'World':t=='NR'?'National':'Continental';
+ const recs=list=>list.flatMap(r=>[r.regional_single_record,r.regional_average_record].filter(Boolean).map(t=>({t:type(t),r})));
+ const tally=(list,t)=>list.filter(x=>x.t==t).length;
+
+ /* Records */
+ const mine=recs(rs), seen=recs(cs.flatMap(c=>(compResults[c.id]||[]).map(r=>({...r,competition_id:c.id}))));
+ const recComp=most(count(seen,x=>x.r.competition_id)), recEvent=most(count(seen,x=>x.r.event_id));
+
+ /* Milestones: career firsts */
+ const comp=c=>c?`${name(c)}<small>${date(c.start_date)}, ${c.start_date.slice(0,4)}</small>`:'Not yet';
+ const sorted=[...comps].sort((a,b)=>day(a.start_date)-day(b.start_date));
+ const home1=cont(home);
+ const champ=re=>comp(sorted.find(c=>re.test(c.name)));
+ const newEvents=[...new Set(rs.map(r=>r.event_id))].map(e=>all.find(r=>r.event_id==e)).filter(r=>rs.includes(r));
+ const formats={a:'Average of 5',m:'Mean of 3',1:'Best of 1',2:'Best of 2',3:'Best of 3'};
+ const newFormats=Object.keys(formats).map(f=>[f,all.find(r=>r.format_id==f)]).filter(([f,r])=>r&&rs.includes(r));
+
+ /* Placements */
+ const finals=rs.filter(final), pods=rs.filter(podium), wins=pods.filter(r=>r.pos==1);
+ const lastRound={};rs.forEach(r=>{if(r.best>0)lastRound[r.competition_id+' '+r.event_id]=r});
+ const placed=Object.values(lastRound), bestPlace=[...placed].sort((a,b)=>a.pos-b.pos)[0];
+ const perComp=list=>{const x=most(count(list,r=>r.competition_id));return x?`${x[1]}<small>${name(byId[x[0]])}</small>`:'0'};
+ const perEvent=Object.entries(placed.reduce((o,r)=>(o[r.event_id]=Math.min(r.pos,o[r.event_id]??999),o),{})).map(([e,n])=>`${EV[e]}: #${n}`).join('<br>');
+
+ const records=sec('r','Records and milestones','<p>You were there when history was made.</p>'+grid([
+  ['Your world records',tally(mine,'World')],['Your continental records',tally(mine,'Continental')],['Your national records',tally(mine,'National')],['Records broken by you',mine.length],
+  ['World records at your comps',tally(seen,'World')],['Continental records at your comps',tally(seen,'Continental')],['National records at your comps',tally(seen,'National')],
+  ['Most record-breaking competition',recComp?`${name(byId[recComp[0]])}<small>${recComp[1]} records</small>`:'None'],
+  ['Most record-breaking event',recEvent?`${EV[recEvent[0]]}<small>${recEvent[1]} records</small>`:'None']],'t'))+
+ sec('y','Your firsts',grid([
+  ['First competition abroad',comp(sorted.find(c=>c.country_iso2!=home))],
+  ['First competition on another continent',comp(sorted.find(c=>cont(c.country_iso2)&&cont(c.country_iso2)!=home1))],
+  ['First national championship',champ(/nationals|national championship/i)],
+  ['First continental championship',champ(/(european|asian|african|oceanic|north american|south american).*championship|^(euro|asianchamp)/i)],
+  ['First world championship',champ(/world.*championship/i)],
+  first('First final',all.find(final)),first('First podium',all.find(podium)),first('First event win',all.find(r=>podium(r)&&r.pos==1))],'t')+
+  `<p>New events in ${Y}: ${newEvents.map(r=>EV[r.event_id]).join(', ')||'none'}.<br>New formats in ${Y}: ${newFormats.map(([f])=>formats[f]).join(', ')||'none'}.</p>`)+
+ sec('o','Competitive achievements',grid([
+  ['Podiums',pods.length],['Wins',wins.length],['Second places',pods.filter(r=>r.pos==2).length],['Third places',pods.filter(r=>r.pos==3).length],
+  ['Finals reached',finals.length],['Different events won',uniq(wins.map(r=>r.event_id))],
+  ['Competitions with a top 10',uniq(placed.filter(r=>r.pos<=10).map(r=>r.competition_id))],
+  ['Best overall placing',bestPlace?`#${bestPlace.pos}<small>${EV[bestPlace.event_id]}, ${name(byId[bestPlace.competition_id])}</small>`:'None'],
+  ['Most podiums at one comp',perComp(pods)],['Most wins at one comp',perComp(wins)],['Best placing by event',perEvent]],'t'));
+
+ /* People */
+ const who={},sets={};
+ cs.forEach(c=>{const list=compResults[c.id]||[];sets[c.id]=new Set(list.map(r=>r.wca_id).filter(x=>x&&x!=me));
+  list.forEach(r=>{if(!r.wca_id||r.wca_id==me)return;const w=who[r.wca_id]??={id:r.wca_id,name:r.name,iso:r.country_iso2,comps:new Set,win:0,loss:0,close:0,pod:0};w.comps.add(c.id)});
+  rs.filter(r=>r.competition_id==c.id&&r.best>0).forEach(m=>list.forEach(r=>{const w=who[r.wca_id];if(!w||r.event_id!=m.event_id||r.round_type_id!=m.round_type_id||r.best<=0)return;
+   if(m.pos<r.pos)w.win++;if(m.pos>r.pos)w.loss++;if(Math.abs(m.pos-r.pos)==1)w.close++;if(podium(m)&&podium(r))w.pod++}))});
+ const P=Object.values(who), rank=(f,ok=()=>true)=>P.filter(w=>ok(w)&&f(w)>0).sort((a,b)=>f(b)-f(a))[0];
+ const person=(w,text)=>w?`${esc(w.name)}<small>${text(w)}</small>`:'No one yet';
+ const shared=w=>w.comps.size+' shared comps';
+ const buddy=rank(w=>w.comps.size*10000+w.win+w.loss);
+ let pair=null;cs.forEach((a,i)=>cs.slice(i+1).forEach(b=>{const n=[...sets[a.id]].filter(x=>sets[b.id].has(x)).length;if(!pair||n>pair.n)pair={a,b,n}}));
+ const officials=k=>uniq(cs.flatMap(c=>(c[k]||[]).map(x=>x.wca_id||x.name)));
+
+ const people=sec('g','People in your cubing year','<p>These are competition overlaps, not a guess about who your friends are.</p>'+grid([
+  ['People you competed alongside',P.length],['Countries represented',uniq(P.map(w=>w.iso))],
+  ['Competition Buddy',person(buddy,shared)],
+  ['Most frequent from another country',person(rank(w=>w.comps.size,w=>w.iso!=home),shared)],
+  ['Most Frequent Rival',person(rank(w=>w.close),w=>w.close+' finishes one place apart')],
+  ['Most Frequent Podium Rival',person(rank(w=>w.pod),w=>w.pod+' shared podiums')],
+  ['Unexpected rival',person(rank(w=>w.close,w=>w.comps.size<=2),w=>`${w.close} close finishes in only ${w.comps.size} comps`)],
+  ['You most often finish ahead of',person(rank(w=>w.win),w=>w.win+' rounds')],
+  ['Most often finishes ahead of you',person(rank(w=>w.loss),w=>w.loss+' rounds')],
+  ['People at every one of your comps',P.filter(w=>w.comps.size==cs.length).length],
+  ['Biggest overlap between two comps',pair?`${pair.n} people<small>${name(pair.a)} and ${name(pair.b)}</small>`:'Needs two comps'],
+  ['Organizers',officials('organizers')],['Delegates',officials('delegates')]],'t'));
+
+ const options=[...P].sort((a,b)=>b.comps.size-a.comps.size||b.close-a.close).slice(0,25);
+ box.innerHTML=records+people+sec('','Head to head',`<p><select id="vs"><option value="">Pick someone you competed with</option>${options.map(w=>`<option value="${esc(w.id)}">${esc(w.name)} (${w.comps.size})</option>`).join('')}</select></p><div id="vsOut"></div>`);
+
+ box.querySelector('#vs').onchange=async e=>{
+  const w=who[e.target.value],out=box.querySelector('#vsOut');if(!w){out.textContent='';return}
+  out.textContent='Loading…';
+  try{const [o,or,oc]=await Promise.all(['','/results','/competitions'].map(x=>get('/persons/'+w.id+x)));
+   if(e.target.value!=w.id)return;
+   const dates=Object.fromEntries(oc.map(c=>[c.id,c]));
+   const hist=or.filter(r=>dates[r.competition_id]).sort((a,b)=>day(dates[a.competition_id].start_date)-day(dates[b.competition_id].start_date));
+   const stats=list=>{const best={},s={pb:0,gain:{}};list.forEach(r=>['best','average'].forEach(k=>{const c=(byId[r.competition_id]||dates[r.competition_id]),v=r[k],key=r.event_id+k;
+     if(v>0&&(!best[key]||v<=best[key])){if(c.start_date.startsWith(Y)){if(w.comps.has(r.competition_id))s.pb++;if(best[key]&&r.event_id!='333mbf')s.gain[key]=(s.gain[key]||0)+(best[key]-v)/best[key]*100}best[key]=v}}));
+    const g=Object.values(s.gain);s.avg=g.length?g.reduce((a,b)=>a+b)/g.length:0;return s};
+   const a=stats(all),b=stats(hist);
+   const theirs=hist.filter(r=>dates[r.competition_id].start_date.startsWith(Y));
+   const E1=new Set(rs.map(r=>r.event_id)),E2=new Set(theirs.map(r=>r.event_id)),both=[...E1].filter(x=>E2.has(x));
+   const rows=both.map(ev=>{const x=info.personal_records?.[ev],y=o.personal_records?.[ev],k=x?.average&&y?.average?'average':'single';
+    return`<tr><td>${EV[ev]} ${k}</td><td>${x?.[k]?time(x[k].best,ev,k=='average'):'none'}</td><td>${y?.[k]?time(y[k].best,ev,k=='average'):'none'}</td><td>${x?.[k]?.country_rank??'none'}</td><td>${y?.[k]?.country_rank??'none'}</td></tr>`}).join('');
+   out.innerHTML=grid([['Rounds: you ahead / them ahead',`${w.win} / ${w.loss}`],['PBs at shared comps: you / them',`${a.pb} / ${b.pb}`],
+    ['Average PB improvement: you / them',`${a.avg.toFixed(1)}% / ${b.avg.toFixed(1)}%`],['Competitions this year: you / them',`${cs.length} / ${uniq(theirs.map(r=>r.competition_id))}`],
+    ['Event profile overlap',Math.round(both.length/new Set([...E1,...E2]).size*100)+'%']],'t')+
+    `<div class="wrap"><table><tr><th>Event</th><th>Your PB</th><th>Their PB</th><th>Your national rank</th><th>Their national rank</th></tr>${rows}</table></div><p>PBs and ranks are current all-time. National ranks only compare directly if you share a country.</p>`;
+  }catch{out.textContent='Couldn’t load that person. Try again.'}
+ };
+}
+let homeSpot=null;
+let leafletReady;
+function loadLeaflet(){
+ return leafletReady??=new Promise((ok,fail)=>{
+  const base='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet';
+  const css=document.createElement('link');css.rel='stylesheet';css.href=base+'.min.css';
+  const js=document.createElement('script');js.src=base+'.min.js';js.onload=ok;js.onerror=fail;
+  document.head.append(css,js);
+ });
+}
+
+function places(ctx){
+ const {info,Y,all,rs,cs,comps,byId,grid,sec}=ctx;
+ const home=info.person.country_iso2;
+ const has=c=>c.latitude_degrees!=null&&c.longitude_degrees!=null;
+ const xy=c=>[c.latitude_degrees,c.longitude_degrees];
+ const km=(a,b)=>{const R=Math.PI/180,h=Math.sin((b[0]-a[0])*R/2)**2+Math.cos(a[0]*R)*Math.cos(b[0]*R)*Math.sin((b[1]-a[1])*R/2)**2;return 12742*Math.asin(Math.sqrt(Math.min(1,h)))};
+ const byDate=(a,b)=>day(a.start_date)-day(b.start_date);
+ const travel=list=>{const p=[...list].sort(byDate).filter(has);return p.slice(1).reduce((s,c,i)=>s+km(xy(p[i]),xy(c)),0)};
+ const local=comps.filter(c=>c.country_iso2==home&&has(c));
+ const mid=i=>local.map(c=>xy(c)[i]).sort((a,b)=>a-b)[local.length>>1];
+ const origin=homeSpot??(local.length?[mid(0),mid(1)]:null);
+ const far=origin?cs.filter(has).map(c=>({c,d:km(origin,xy(c))})).sort((a,b)=>b.d-a.d)[0]:null;
+ const best=o=>Object.keys(o).length?topOf(o):null;
+ const fmt=x=>x?`${esc(x[0])}<small>${x[1]} competitions</small>`:'None';
+ const abroad=cs.filter(c=>c.country_iso2!=home).length;
+ const total=Math.round(travel(cs));
+ const venue=c=>(c.venue||'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1')+'|'+c.city;
+
+ /* Career years, for awards */
+ const years={};comps.forEach(c=>(years[c.start_date.slice(0,4)]??=[]).push(c));
+ const award=(f,unit)=>{const x=Object.entries(years).map(([y,l])=>[y,f(l)]).sort((a,b)=>b[1]-a[1])[0];return`${x[0]}<small>${Math.round(x[1])} ${unit}</small>`};
+
+ /* PBs for the chosen year */
+ const bests={},pb=[];
+ [...all].sort((a,b)=>byDate(byId[a.competition_id],byId[b.competition_id])).forEach(r=>['best','average'].forEach(k=>{
+  const v=r[k],key=r.event_id+k,c=byId[r.competition_id];
+  if(v>0&&(!bests[key]||v<=bests[key])){if(+c.start_date.slice(0,4)==Y)pb.push({c,e:r.event_id,gain:bests[key]&&r.event_id!='333mbf'?(bests[key]-v)/bests[key]*100:0});bests[key]=v}}));
+
+ /* Seasons, quarters, halves */
+ const MN='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+ const month=c=>+c.start_date.slice(5,7)-1;
+ const Q=[0,1,2,3].map(q=>{const inQ=c=>Math.floor(month(c)/3)==q;const r=rs.filter(x=>inQ(byId[x.competition_id])),p=pb.filter(x=>inQ(x.c));
+  return{n:'Q'+(q+1),comps:cs.filter(inQ).length,pbs:p.length,solves:r.flatMap(x=>x.attempts||[]).filter(v=>v>0).length,rate:r.length?p.length/r.length:NaN,gain:p.reduce((s,x)=>s+x.gain,0)}});
+ const active=Q.filter(q=>q.comps);
+ const pickQ=(f,dir=1)=>[...active].sort((a,b)=>dir*(f(b)-f(a)))[0];
+ const seasons={'Dec to Feb':[11,0,1],'Mar to May':[2,3,4],'Jun to Aug':[5,6,7],'Sep to Nov':[8,9,10]};
+ const season=best(Object.fromEntries(Object.entries(seasons).map(([n,m])=>[n,cs.filter(c=>m.includes(month(c))).length])));
+ const diversity=MN.map((n,i)=>[n,uniq(rs.filter(r=>month(byId[r.competition_id])==i).map(r=>r.event_id))]).sort((a,b)=>b[1]-a[1])[0];
+
+ const half=h=>{const inH=c=>(month(c)<6?1:2)==h;const r=rs.filter(x=>inH(byId[x.competition_id])),p=pb.filter(x=>inH(x.c));
+  const gains=p.reduce((o,x)=>(x.gain&&(o[x.e]=(o[x.e]||0)+x.gain),o),{});
+  const spread=r.filter(x=>!['333fm','333mbf'].includes(x.event_id)).map(x=>(x.attempts||[]).filter(v=>v>0)).filter(v=>v.length>=3).map(v=>{const m=v.reduce((a,b)=>a+b)/v.length;return Math.sqrt(v.reduce((s,t)=>s+(t-m)**2,0)/v.length)/m*100});
+  return{comps:cs.filter(inH).length,gain:p.reduce((s,x)=>s+x.gain,0),event:best(gains),rate:r.length?p.length/r.length:NaN,cv:spread.length?spread.reduce((a,b)=>a+b)/spread.length:NaN}};
+ const [h1,h2]=[half(1),half(2)];
+ const compare=(a,b,up,down)=>!Number.isFinite(a)||!Number.isFinite(b)?'Not enough data':a==b?'About the same':b>a?up:down;
+ const topEvent=h=>h.event?`${EV[h.event[0]]}<small>${h.event[1].toFixed(1)}% total gain</small>`:'None';
+
+ const starts=cs.map(c=>day(c.start_date));
+ const apart=starts.slice(1).map((d,i)=>d-starts[i]).sort((a,b)=>a-b);
+ const avg=apart.length?Math.round(apart.reduce((a,b)=>a+b)/apart.length)+' days':'Only one comp';
+ const med=apart.length?(apart[(apart.length-1)>>1]+apart[apart.length>>1])/2+' days':'Only one comp';
+ const gaps=cs.slice(1).map((c,i)=>Math.max(0,day(c.start_date)-day(cs[i].end_date||cs[i].start_date)));
+ const weeks=[...new Set(starts.map(d=>Math.floor((d+3)/7)))];let run=1,weekRun=1;
+ weeks.slice(1).forEach((w,i)=>{run=w==weeks[i]+1?run+1:1;weekRun=Math.max(weekRun,run)});
+ const used=new Set(cs.map(month));let mRun=0,monthRun=0;
+ MN.forEach((n,i)=>{mRun=used.has(i)?mRun+1:0;monthRun=Math.max(monthRun,mRun)});
+
+ let box=$('#geo');
+ if(!box){box=document.createElement('div');box.id='geo';$('#out').append(box)}
+ box.innerHTML=sec('g','Your cubing geography',grid([
+  ['Countries',uniq(cs.map(c=>c.country_iso2))],['Continents',uniq(cs.map(c=>cont(c.country_iso2)).filter(Boolean))],['Cities',uniq(cs.map(c=>c.city+c.country_iso2))],['Venues',uniq(cs.map(venue))],
+  ['Furthest competition',far?`${esc(far.c.name)}<small>about ${Math.round(far.d)} km</small>`:'Add a home location'],
+  ['Most distant country',far?esc(country(far.c.country_iso2)):'Add a home location'],
+  ['Straight-line distance between comps',`${total} km<small>Estimate: about ${(total/3940).toFixed(1)} New York to Los Angeles trips</small>`],
+  ['Most visited city',fmt(best(count(cs,c=>c.city)))],['Most visited country',fmt(best(count(cs,c=>country(c.country_iso2))))],
+  ['International competitions (outside home)',abroad]],'t')+
+  `<p>Home location as latitude, longitude: <input id="spot" placeholder="51.5, -0.12" value="${homeSpot?homeSpot.join(', '):''}" style="max-width:220px"> <button id="spotGo">Update</button></p><p>${homeSpot?'Using your location.':'Without one, distance is measured from the middle of your home-country competitions.'}</p>`)+
+ sec('','Your map',`<p><select id="zoom"><option value="">Whole world</option>${[...new Set(cs.map(c=>c.country_iso2))].map(i=>`<option value="${esc(i)}">${esc(country(i))}</option>`).join('')}</select></p><div id="map" style="height:420px;border-radius:12px;color:#14121f"></div><p>Yellow dots are competitions in a country you visited for the first time. Overlapping glows show density. The dashed line is your order of travel.</p>`)+
+ sec('o','Geographic awards',grid([
+  ['Most Traveled Cubing Year',award(travel,'km between comps')],['Most International Year',award(l=>l.filter(c=>c.country_iso2!=home).length,'comps abroad')],
+  ['Most Local Cubing Year',award(l=>l.filter(c=>c.country_iso2==home).length/l.length*100,'% at home')],['Most Countries in a Year',award(l=>uniq(l.map(c=>c.country_iso2)),'countries')],
+  ['Most competitions in one country (career)',fmt(best(count(comps,c=>country(c.country_iso2))))]],'t'))+
+ sec('y','Seasons and frequency',grid([
+  ['Most active month',(()=>{const x=best(count(cs,c=>MN[month(c)]));return x?x[0]:'None'})()],['Most active season',season[0]],
+  ['Average days between comps',avg],['Median days between comps',med],
+  ['Longest break',gaps.length?Math.max(...gaps)+' days':'Only one comp'],['Shortest break',gaps.length?Math.min(...gaps)+' days':'Only one comp'],
+  ['Longest run of months with a comp',monthRun],['Consecutive weekends',weekRun],['Months without a comp',12-used.size],
+  ['Most event variety',`${diversity[0]}<small>${diversity[1]} events</small>`],
+  ['Best quarter (PB rate)',pickQ(q=>q.rate)?.n??'None'],['Worst quarter (PB rate)',pickQ(q=>q.rate,-1)?.n??'None'],['Most improved quarter',pickQ(q=>q.gain)?.n??'None']],'t')+
+  `<div class="wrap"><table><tr><th>Quarter</th><th>Comps</th><th>PBs</th><th>Successful solves</th></tr>${Q.map(q=>`<tr><td>${q.n}</td><td>${q.comps}</td><td>${q.pbs}</td><td>${q.solves}</td></tr>`).join('')}</table></div>`)+
+ sec('r','Improvement patterns',grid([
+  ['Improved more in',compare(h1.gain,h2.gain,'Second half','First half')],['Top event, first half',topEvent(h1)],['Top event, second half',topEvent(h2)],
+  ['PB rate',compare(h1.rate,h2.rate,'Went up','Went down')],['Consistency',compare(h1.cv,h2.cv,'Less consistent','More consistent')],
+  ['Competing',compare(h1.comps,h2.comps,'More often later','Less often later')]],'t')+
+  '<p>Competition data can’t show how much you improved through practice before your first competition, so that isn’t calculated.</p>');
+
+ box.querySelector('#spotGo').onclick=()=>{
+  const text=box.querySelector('#spot').value.trim(),v=text.split(',').map(Number);
+  if(!text){homeSpot=null}else if(v.length==2&&v.every(Number.isFinite)&&Math.abs(v[0])<=90&&Math.abs(v[1])<=180){homeSpot=v}else{alert('Enter it like 51.5, -0.12');return}
+  places(ctx);
+ };
+
+ loadLeaflet().then(()=>{
+  const el=box.querySelector('#map');if(!el||!el.isConnected)return;
+  const map=window.L.map(el,{scrollWheelZoom:false});
+  window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles © Esri'}).addTo(map);
+  const list=cs.filter(has),seen=new Set(comps.filter(c=>+c.start_date.slice(0,4)<Y).map(c=>c.country_iso2));
+  list.forEach(c=>{
+   window.L.circleMarker(xy(c),{radius:22,stroke:false,fillColor:'#ff3b00',fillOpacity:.15,interactive:false}).addTo(map);
+   window.L.circleMarker(xy(c),{radius:7,color:'#14121f',weight:2,fillColor:seen.has(c.country_iso2)?'#0046ad':'#ffd500',fillOpacity:1}).bindPopup(`${esc(c.name)}<br>${date(c.start_date)}`).addTo(map);
+  });
+  window.L.polyline(list.map(xy),{color:'#b7102f',weight:2,dashArray:'6 6'}).addTo(map);
+  const fit=iso=>{const p=list.filter(c=>!iso||c.country_iso2==iso).map(xy);p.length?map.fitBounds(p,{padding:[30,30],maxZoom:9}):map.setView([20,0],1)};
+  fit('');
+  box.querySelector('#zoom').onchange=e=>fit(e.target.value);
+ }).catch(()=>{const el=box.querySelector('#map');if(el)el.textContent='The map couldn’t load. Check your connection.'});
+}
+const grab=async p=>{for(let i=0;;i++){try{return await get(p)}catch(e){if(i>=3||e.message=='404')throw e;await new Promise(r=>setTimeout(r,(i+1)*10000))}}};
+async function load(list,store,path){for(let i=0;i<list.length;i+=3)await Promise.all(list.slice(i,i+3).map(async c=>{try{store[c.id]??=await grab('/competitions/'+c.id+path)}catch{}}))}
+const isChamp=c=>/championship|nationals|^(euro|asian)/i.test(c.name);
+const isMajor=c=>/(world|european|asian|african|oceanic|north american|south american).*championship|^(euro|asian)/i.test(c.name);
+const span=c=>day(c.end_date||c.start_date)-day(c.start_date)+1;
+const avgOf=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length*10)/10:'n/a';
+
+async function experience({info,Y,all,rs,cs,byId,grid,sec}){
+ const box=document.createElement('div');box.textContent='Loading competition experience…';$('#out').append(box);
+ await load(cs,cache,'/competitors');await load(cs,compResults,'/results');
+ if(!box.isConnected)return;
+ const size=c=>cache[c.id]?.length, mine=c=>rs.filter(r=>r.competition_id==c.id);
+ const main=topOf(count(rs,r=>r.event_id))[0], isFinal=r=>['f','c'].includes(r.round_type_id);
+ const sizes=cs.map(size).filter(Boolean), mean=sizes.reduce((a,b)=>a+b,0)/sizes.length;
+ const pct=[],placed=[];
+ cs.forEach(c=>{const list=compResults[c.id]||[];uniq(list.map(r=>r.event_id));
+  [...new Set(mine(c).map(r=>r.event_id))].forEach(e=>{const n=uniq(list.filter(r=>r.event_id==e).map(r=>r.wca_id));
+   const r=mine(c).filter(r=>r.event_id==e&&r.best>0).at(-1);
+   if(r&&n>1){const p=Math.max(0,(n-r.pos)/(n-1)*100);pct.push(p);placed.push({c,e,r,p,n})}})});
+ const show=x=>x?`#${x.r.pos} in ${EV[x.e]}<small>${esc(x.c.name)}, ${x.n} in the event</small>`:'None';
+ const bestAt=f=>show(placed.filter(x=>f(x.c)).sort((a,b)=>a.r.pos-b.r.pos||b.n-a.n)[0]);
+ const rounds=ids=>rs.filter(r=>ids.includes(r.round_type_id)).length;
+ const types={'First rounds':['1','d'],'Second rounds':['2','e'],'Semifinals':['3','g'],'Finals':['f','c']};
+ const common=Object.entries(types).sort((a,b)=>rounds(b[1])-rounds(a[1]))[0][0];
+ const n=f=>cs.filter(f).length;
+ const award=(f,unit)=>{const c=cs.map(c=>[c,f(c)]).filter(x=>Number.isFinite(x[1])).sort((a,b)=>b[1]-a[1])[0];return c?`${esc(c[0].name)}<small>${Math.round(c[1])} ${unit}</small>`:'None'};
+ const visitors=c=>cache[c.id]?.filter(p=>p.country_iso2!=c.country_iso2).length;
+ const series=c=>c.name.replace(/\b(19|20)\d\d\b/g,'').trim();
+
+ box.innerHTML=sec('g','Your competition experience',grid([
+  ['Average competitors',sizes.length?Math.round(mean):'n/a'],['Average events offered',avgOf(cs.map(c=>c.event_ids?.length).filter(Boolean))],['Average days',avgOf(cs.map(span))],
+  [`Comps with multiple ${EV[main]} rounds`,n(c=>mine(c).filter(r=>r.event_id==main).length>1)],[`Comps where you made the ${EV[main]} final`,n(c=>mine(c).some(r=>r.event_id==main&&isFinal(r)))],
+  ['Comps with a new event for you',n(c=>mine(c).some(r=>all.find(x=>x.event_id==r.event_id).competition_id==c.id))],
+  ['Championships',n(isChamp)],['Unusually large fields (1.5× your average)',n(c=>size(c)>mean*1.5)],
+  ['Entered every event',n(c=>c.event_ids?.every(e=>mine(c).some(r=>r.event_id==e)))],['Only one event',n(c=>uniq(mine(c).map(r=>r.event_id))==1)],
+  ['Average share of event fields outperformed',pct.length?Math.round(avgOf(pct))+'%':'n/a'],
+  ['Best at 100+ competitor comps',bestAt(c=>size(c)>100)],['Best at comps under 30',bestAt(c=>size(c)<30)],
+  ['Best at a national championship',bestAt(c=>/nationals|national championship/i.test(c.name))],['Best at a major international',bestAt(isMajor)]],'t')+
+  '<h3>Share outperformed, by competition</h3>'+cs.map(c=>{const p=placed.filter(x=>x.c.id==c.id);return`<p>${esc(c.name)}: ${p.length?p.map(x=>`${EV[x.e]} ${Math.round(x.p)}%`).join(', '):'no data'}</p>`}).join(''))+
+ sec('o','Formats',grid([['Most common round',common],...Object.entries(types).map(([k,v])=>[k,rounds(v)]),['Combined rounds',rounds(['h','d','e','g','c'])],
+  ['Comps where you advanced',n(c=>mine(c).length>uniq(mine(c).map(r=>r.event_id)))],['Missed cutoffs',rs.filter(r=>['h','d','e','g','c'].includes(r.round_type_id)&&r.average==0).length]]))+
+ sec('y','Competition awards',grid([['Biggest',award(size,'competitors')],['Smallest',award(c=>-size(c),'(negative shows size)').replace('-','').replace('(negative shows size)','competitors')],
+  ['Most events entered',award(c=>uniq(mine(c).map(r=>r.event_id)),'events')],['Most competitive field (most under 10s in 3x3)',award(c=>compResults[c.id]&&uniq(compResults[c.id].filter(r=>r.event_id=='333'&&r.best>0&&r.best<1000).map(r=>r.wca_id)),'people')],
+  ['Most international',award(visitors,'visitors')],['Most successful',award(c=>placed.filter(x=>x.c.id==c.id&&x.r.pos<=3&&['f','c'].includes(x.r.round_type_id)).length,'podiums')],
+  ['Most PB-heavy',award(c=>mine(c).reduce((s,r)=>s+['best','average'].filter(k=>r[k]>0&&!all.slice(0,all.indexOf(r)).some(x=>x.event_id==r.event_id&&x[k]>0&&x[k]<r[k])).length,0),'PBs')],
+  ['Most frequent series',esc(topOf(count(cs,series))[0])]],'t'));
+}
+
+const scans={};
+function behind({info,Y}){
+ const me=info.person.wca_id, box=document.createElement('section');box.className='bts';$('#out').append(box);
+ box.innerHTML=`<h2>Behind the scenes · ${Y}</h2><p>Organized or delegated a competition? Scanning the WCA competition list can take several minutes.</p><button data-s="year">Check ${Y}</button><button data-s="career">Check whole career</button><p role="status"></p>`;
+ const say=t=>box.querySelector('[role=status]').textContent=t;
+ box.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
+  const full=b.dataset.s=='career',today=new Date().toISOString().slice(0,10),key=full?'all':Y;
+  box.querySelectorAll('button').forEach(x=>x.disabled=true);
+  try{
+   if(!scans[key]){const found=[];for(let p=1;p<2000;p++){
+     const list=await grab(`/competitions?start=${full?'2003-01-01':Y+'-01-01'}&end=${full?today:Y+'-12-31'}&per_page=100&page=${p}`);
+     if(!box.isConnected)return;if(!list.length)break;found.push(...list);say(`Scanned ${found.length} competitions…`)}
+    scans[key]=found.filter(c=>!c.cancelled_at&&c.start_date<=today)}
+   const has=(c,k)=>(c[k]||[]).some(p=>p.wca_id==me);
+   const staffed=scans[key].filter(c=>has(c,'organizers')||has(c,'delegates')).sort((a,b)=>day(a.start_date)-day(b.start_date));
+   if(!staffed.length){say('No organizer or delegate listings found for this person in that range.');return}
+   say(`Found ${staffed.length}. Loading competitors and results…`);
+   await load(staffed,cache,'/competitors');await load(staffed,compResults,'/results');
+   if(box.isConnected)report(box,info,Y,full,staffed,scans[key],has);
+  }catch{say('The scan failed, possibly because of WCA rate limits. Wait a minute and try again.')}
+  finally{box.querySelectorAll('button').forEach(x=>x.disabled=false)}
+ });
+}
+
+function report(box,info,Y,full,career,everything,has){
+ const me=info.person.wca_id,home=info.person.country_iso2,inY=c=>c.start_date.startsWith(Y);
+ const year=career.filter(inY),O=year.filter(c=>has(c,'organizers')),D=year.filter(c=>has(c,'delegates')),CO=career.filter(c=>has(c,'organizers')),CD=career.filter(c=>has(c,'delegates'));
+ const names={};career.forEach(c=>[...c.organizers,...c.delegates].forEach(p=>names[p.wca_id||p.name]=p.name));
+ const others=(c,k)=>(c[k]||[]).map(p=>p.wca_id||p.name).filter(x=>x!=me);
+ const partners=(l,k)=>count(l.flatMap(c=>others(c,k)),x=>x);
+ const size=c=>cache[c.id]?.length||0,total=l=>l.reduce((s,c)=>s+size(c),0),people=l=>l.flatMap(c=>cache[c.id]||[]);
+ const who=l=>uniq(people(l).map(p=>p.wca_id||p.wca_user_id||p.id||p.name));
+ const series=c=>c.name.replace(/\b(19|20)\d\d\b/g,'').trim(),venue=c=>(c.venue||'').replace(/\]\(.*|\[/g,'')+c.city;
+ const u=(l,f)=>uniq(l.map(f)),days=l=>l.reduce((s,c)=>s+span(c),0),offered=l=>l.reduce((s,c)=>s+(c.event_ids?.length||0),0);
+ const rounds=l=>l.reduce((s,c)=>s+uniq((compResults[c.id]||[]).map(r=>r.event_id+r.round_type_id)),0);
+ const card=c=>c?`${esc(c.name)}<small>${date(c.start_date)} ${c.start_date.slice(0,4)}, ${size(c)} competitors, ${c.event_ids?.length} events</small>`:'None';
+ const max=(l,f,d=1)=>card([...l].sort((a,b)=>d*(f(b)-f(a)))[0]);
+ const list=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${esc(names[k]||k)}: ${n}`).join('<br>')||'None';
+ const best=o=>{const x=Object.entries(o).sort((a,b)=>b[1]-a[1])[0];return x?`${esc(names[x[0]]||x[0])}<small>${x[1]} competitions</small>`:'None'};
+ const grid=a=>`<div class="grid t">${a.map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join('')}</div>`;
+ const abroad=c=>c.country_iso2!=home,region=c=>cont(c.country_iso2)&&cont(c.country_iso2)!=cont(home);
+ const newWith=(l,f)=>{const seen=new Set();return l.filter(c=>{const k=[].concat(f(c));const fresh=k.filter(x=>!seen.has(x));fresh.forEach(x=>seen.add(x));return fresh.length&&inY(c)}).map(c=>esc(c.name)).join('<br>')||'None this year'};
+ const firstOver=(l,f,steps)=>steps.map(n=>{const c=l.find(c=>f(c)>=n);return c?`${n}+: ${esc(c.name)}`:''}).filter(Boolean).join('<br>')||'Not yet';
+ const nth=(l,steps)=>steps.filter(n=>l[n-1]).map(n=>`#${n}: ${esc(l[n-1].name)}`).join('<br>')||'Not reached';
+ const before=c=>career.filter(x=>series(x)==series(c)&&x.start_date<c.start_date);
+ const years=l=>u(l,c=>c.start_date.slice(0,4));
+ const streak=l=>{const m=[...new Set(l.map(c=>+c.start_date.slice(0,4)*12+ +c.start_date.slice(5,7)))];let r=0,b=0;m.forEach((x,i)=>{r=x==m[i-1]+1?r+1:1;b=Math.max(b,r)});return b+' months'};
+ const duration=(l,key)=>{const o={};l.forEach(c=>[].concat(key(c)).forEach(k=>(o[k]??=[]).push(day(c.start_date))));const x=Object.entries(o).filter(x=>x[1].length>1).map(([k,v])=>[k,Math.max(...v)-Math.min(...v)]).sort((a,b)=>b[1]-a[1])[0];return x?`${esc(names[x[0]]||x[0])}<small>${(x[1]/365.25).toFixed(1)} years</small>`:'None yet'};
+ const team=c=>c.organizers.length, combos=count(year.flatMap(c=>c.organizers.flatMap(o=>c.delegates.filter(d=>d.wca_id!=o.wca_id&&(o.wca_id==me||d.wca_id==me)).map(d=>o.name+' + '+d.name))),x=>x);
+ const coO=partners(O,'organizers'),coD=partners(D,'delegates'),med=O.map(size).sort((a,b)=>a-b);
+ const scope=everything.filter(c=>inY(c)&&c.country_iso2==home);
+ const share=k=>{const mineN=scope.filter(c=>has(c,k)).length,tally=count(scope.flatMap(c=>(c[k]||[]).map(p=>p.wca_id||p.name)),x=>x);return mineN?`${(mineN/scope.length*100).toFixed(1)}%<small>Rank ${Object.values(tally).filter(n=>n>mineN).length+1} in ${esc(country(home))}</small>`:'None'};
+ const role=(l,label)=>[[`Competitions ${label}`,l.length],['Countries',u(l,c=>c.country_iso2)],['Cities',u(l,c=>c.city)],['Participations',total(l)],['Unique competitors',who(l)],['Largest',max(l,size)],['Smallest',max(l,size,-1)],['Events offered',offered(l)],['Competition days',days(l)],['Championships',l.filter(isChamp).length]];
+ const h=t=>`<h3>${t}</h3>`;
+ let html=`<h2>Behind the scenes · ${Y}</h2><b class="type">You made it happen.</b>`+grid([['Competitions organized',O.length],['Competitions delegated',D.length],['Competitor participations',total(year).toLocaleString()],['Countries involved',u(year,c=>c.country_iso2)]])+
+ `<p>Your competitions accounted for ${total(year).toLocaleString()} competitor participations this year.</p>`+
+ h('Your impact')+grid([['Unique competitions',year.length],['Both roles',year.filter(c=>has(c,'organizers')&&has(c,'delegates')).length],['Unique competitors',who(year)],['Cities',u(year,c=>c.city)],['Venues',u(year,venue)],['Series',u(year,series)],['Events offered (total)',offered(year)],['Different events',uniq(year.flatMap(c=>c.event_ids||[]))],['Competition days',days(year)],['Rounds with results',rounds(year)],['Competitor countries',u(people(year),p=>p.country_iso2)],['Championships',year.filter(isChamp).length],['First editions in your history',year.filter(c=>!before(c).length).length],['Returned after 2+ years',year.filter(c=>before(c).length&&Y-before(c).at(-1).start_date.slice(0,4)>=2).length]]);
+ if(O.length)html+=h('Organizer')+grid([...role(O,'organized'),['Only organizer',O.filter(c=>team(c)==1).length],['With others',O.filter(c=>team(c)>1).length],['Unique co-organizers',Object.keys(coO).length],['Most frequent co-organizer',best(coO)],['Most international',max(O,c=>u(cache[c.id]||[],p=>p.country_iso2))],['Most events',max(O,c=>c.event_ids?.length)],['Average size',Math.round(total(O)/O.length)],['Median size',(med[(med.length-1)>>1]+med[med.length>>1])/2],['First / recurring editions',`${O.filter(c=>!before(c).length).length} / ${O.filter(c=>before(c).length).length}`],['Venues',u(O,venue)],['Longest-running series',duration(CO,series)],['First this year',card(O[0])],['Share of home-country comps',share('organizers')]]);
+ if(D.length)html+=h('Delegate')+grid([...role(D,'delegated'),['Unique co-delegates',Object.keys(coD).length],['Most frequent co-delegate',best(coD)],['With multiple delegates',D.filter(c=>c.delegates.length>1).length],['Only delegate',D.filter(c=>c.delegates.length==1).length],['Organizers worked with',Object.keys(partners(D,'organizers')).length],['Different events',uniq(D.flatMap(c=>c.event_ids||[]))],['First this year',card(D[0])],['Share of home-country comps',share('delegates')],['Share of your continent’s comps',(()=>{const r=everything.filter(c=>inY(c)&&cont(c.country_iso2)==cont(home));return r.length?(r.filter(c=>has(c,'delegates')).length/r.length*100).toFixed(1)+'%':'n/a'})()]]);
+ const allO=partners(year,'organizers'),allD=partners(year,'delegates');
+ html+=h('Working relationships')+grid([['Organizers worked with',Object.keys(allO).length],['Delegates worked with',Object.keys(allD).length],['Worked with in both capacities',Object.keys(allO).filter(k=>allD[k]).length],['Organized, by co-organizer',list(coO)],['Delegated, by co-delegate',list(coD)],['Common organizer and delegate pair',best(combos)],['Longest-running partnership',duration(career,c=>[...new Set([...others(c,'organizers'),...others(c,'delegates')])])],['Biggest organizing team',max(year,team)],['Most international organizing team',max(year,c=>u(c.organizers,p=>p.country_iso2))]])+
+ h('Timeline')+year.map(c=>{const o=has(c,'organizers'),d=has(c,'delegates');return`<div class="tl" style="border-color:${o&&d?'#ffd500':o?'#ff6a13':'#b4a7e6'}"><b>${esc(c.name)}</b><small>${date(c.start_date)}, ${esc(c.city)}, ${esc(country(c.country_iso2))}</small>${o&&d?'Organizer and Delegate':o?'Organizer':'Delegate'} · ${size(c)} competitors · ${c.event_ids?.length} events · ${span(c)} days<small>Other organizers: ${others(c,'organizers').map(k=>esc(names[k])).join(', ')||'none'}<br>Other delegates: ${others(c,'delegates').map(k=>esc(names[k])).join(', ')||'none'}</small></div>`}).join('');
+ if(full){
+  html+=h('Your career')+grid([['Organized',CO.length],['Delegated',CD.length],['Unique competitors',who(career)],['Participations',total(career)],['Co-organizers',Object.keys(partners(CO,'organizers')).length],['Co-delegates',Object.keys(partners(CD,'delegates')).length],['Countries',u(career,c=>c.country_iso2)],['Cities',u(career,c=>c.city)],['First organized',card(CO[0])],['First delegated',card(CD[0])],['Largest organized',max(CO,size)],['Largest delegated',max(CD,size)],['Longest organizing run',streak(CO)],['Longest series',duration(career,series)],['Years organizing / delegating',`${years(CO)} / ${years(CD)}`],['Organizing milestones',nth(CO,[10,25,50,100])],['Delegating milestones',nth(CD,[10,25,50])],['First decade reached',career[0].start_date.slice(0,4)<=Y-10?'Yes':'Not yet'],
+   ['New organizing cities this year',newWith(CO,c=>c.city)],['First organized in another country',card(CO.find(abroad))],['New co-organizers this year',newWith(CO,c=>others(c,'organizers'))],['First championship organized',card(CO.find(isChamp))],['Organizing size milestones',firstOver(CO,size,[50,100,200,500])],['Organizing event milestones',firstOver(CO,c=>c.event_ids?.length,[10,15,17])],
+   ['First delegated abroad',card(CD.find(abroad))],['First delegated outside your continent',card(CD.find(region))],['First championship delegated',card(CD.find(isChamp))],['Delegating size milestones',firstOver(CD,size,[50,100,200,500])],['New co-delegates this year',newWith(CD,c=>others(c,'delegates'))]]);
+  const top3=o=>Math.max(0,...Object.values(o));
+  const titles=[['The Local Organizer',top3(count(CO,c=>c.city))>=5],['The Road Warrior',u(career,c=>c.city)>=10],['The International Delegate',u(CD,c=>c.country_iso2)>=3],['The Competition Machine',top3(count(career,c=>c.start_date.slice(0,4)))>=12],['The Community Builder',who(career)>=500],['The Partnership Specialist',top3(partners(career,'organizers'))>=5||top3(partners(career,'delegates'))>=5],['The Veteran',years(career)>=5],['The All-Rounder',CO.length>=5&&CD.length>=5],['The Championship Specialist',career.filter(isChamp).length>=3],['The Returning Organizer',top3(count(CO,series))>=3]].filter(t=>t[1]).map(t=>t[0]);
+  html+=h('Your titles')+`<b>${titles.join('<br>')||'Keep going, titles unlock with more competitions.'}</b>`}
+ else html+='<p>Reload the page and choose “Check whole career” for career totals, milestones and titles.</p>';
+ box.innerHTML=html;
+}
+</script></body></html>
