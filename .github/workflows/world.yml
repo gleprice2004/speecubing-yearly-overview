@@ -1,0 +1,30 @@
+name: Update world stats
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'   # Mondays, 06:00 UTC
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the export
+        run: curl -fL -o /tmp/wca.zip https://www.worldcubeassociation.org/export/results/v2/tsv
+      - name: Build the data
+        run: python3 wca_world.py /tmp/wca.zip 2026
+      - name: Save and republish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add world-2026.js
+          git diff --cached --quiet && exit 0
+          git commit -m "Update world stats"
+          git push
+          gh api -X POST repos/${{ github.repository }}/pages/builds
