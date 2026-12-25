@@ -172,6 +172,7 @@ extra({info,Y,all,rs,cs,byId,grid,sec});
 social({info,Y,all,rs,cs,comps,byId,grid,sec});
 places({info,Y,all,rs,cs,comps,byId,grid,sec});
 experience({info,Y,all,rs,cs,byId,grid,sec});
+curious({info,Y,all,rs,cs,byId,grid,sec});
 behind({info,Y});
 }
 /* Milestones in hundredths of a second (1000 = 10s). Edit these as you like. */
@@ -721,5 +722,98 @@ function report(box,info,Y,full,career,everything,has){
   html+=h('Your titles')+`<b>${titles.join('<br>')||'Keep going, titles unlock with more competitions.'}</b>`}
  else html+='<p>Reload the page and choose “Check whole career” for career totals, milestones and titles.</p>';
  box.innerHTML=html;
+}
+function loadWorld(){
+ const Y=+$('#year').value;
+ return new Promise(done=>{if(window.WORLD?.year==Y)return done();window.WORLD=null;
+  const s=document.createElement('script');s.src=`world-${Y}.js`;s.onload=s.onerror=done;document.head.append(s)});
+}
+async function showWorld(pick){
+ await loadWorld();
+ let box=$('#world');if(!box){box=document.createElement('main');box.id='world';document.body.append(box)}
+ const W=window.WORLD;
+ if(!W){box.textContent=`Worldwide stats for ${$('#year').value} need world-${$('#year').value}.js next to this file.`;return}
+ const g=a=>`<div class="grid t">${a.map(([l,v])=>`<div><small>${l}</small><b>${v??'n/a'}</b></div>`).join('')}</div>`;
+ const E=Object.entries(W.events),N=Object.entries(W.nations);
+ const by=(list,k,d=1)=>[...list].sort((a,b)=>d*(b[1][k]-a[1][k]))[0];
+ const iso=W.nations[pick]?pick:by(N,'people')[0],n=W.nations[iso];
+ const place=k=>N.filter(x=>x[1][k]>n[k]).length+1;
+ box.innerHTML=`<section class="g"><h2>The WCA world in ${W.year}</h2>${g([
+  ['Competitions',W.comps],['Competitors',W.people],['Participations',W.participations],['Official results',W.results],['Successful solves',W.solves],['Host countries',W.countries],['Cities',W.cities],['New competitors',W.newPeople],['First-edition competitions',W.newComps],
+  ['Competitions by continent',Object.entries(W.continents).map(x=>x.join(': ')).join('<br>')],['Most competitions',country(by(N,'comps')[0])],['Most competitors',country(by(N,'people')[0])],
+  ['Most popular event',EV[by(E,'people')[0]]],['Least popular event',EV[by(E,'people',-1)[0]]],['Most results',EV[by(E,'results')[0]]],['Most PBs',EV[by(E,'pbs')[0]]],
+  ['People with a PB',W.pbPeople],['World / continental / national records',`${W.records.world||0} / ${W.records.continental||0} / ${W.records.national||0}`],['Countries with a world record',W.wrCountries],
+  ['Most record-breaking event',W.recEvent[0]&&EV[W.recEvent[0][0]]],['Most record-breaking country',W.recCountry[0]&&country(W.recCountry[0][0])],['Most record-breaking competition',W.recComp[0]&&esc(W.recComp[0][0])]])}
+ <div class="wrap"><table><tr><th>Event</th><th>People</th><th>Comps</th><th>Results</th><th>Share</th><th>Change</th><th>People with PBs</th><th>Top countries</th></tr>${E.map(([e,v])=>`<tr><td>${EV[e]}</td><td>${v.people}</td><td>${v.comps}</td><td>${v.results}</td><td>${v.share}%</td><td>${v.growth==null?'n/a':v.growth+'%'}</td><td>${v.pbPeople}</td><td>${v.top.map(t=>esc(country(t[0]))).join(', ')}</td></tr>`).join('')}</table></div></section>
+ <section class="o"><h2>Country versus world</h2><select id="nation">${N.map(x=>`<option value="${x[0]}" ${x[0]==iso?'selected':''}>${esc(country(x[0]))}</option>`).join('')}</select>${g([
+  ['Share of competitors',(n.people/W.people*100).toFixed(2)+'%'],['Share of competitions',(n.comps/W.comps*100).toFixed(2)+'%'],['Rank by competitors',place('people')],['Rank by competitions',place('comps')],['Most popular event',EV[n.popular]],['Fastest-growing event',EV[n.fastest]],['Average competition size',n.size]])}</section>
+ <p>This information is based on competition results owned and maintained by the World Cube Association, published at https://worldcubeassociation.org/results.</p>`;
+ box.querySelector('#nation').onchange=e=>showWorld(e.target.value);
+}
+$('#year').addEventListener('change',()=>showWorld(current?.info.person.country_iso2));
+showWorld();
+
+async function curious({info,Y,all,rs,cs,byId,grid,sec}){
+ const box=document.createElement('div');$('#out').append(box);
+ await load(cs,compResults,'/results');await showWorld(info.person.country_iso2);
+ if(!box.isConnected)return;
+ const W=window.WORLD,me=info.person.wca_id,P=info.personal_records||{};
+ const events=[...new Set(rs.map(r=>r.event_id))],mine=e=>rs.filter(r=>r.event_id==e),at=c=>rs.filter(r=>r.competition_id==c.id);
+ const solves=l=>l.flatMap(r=>r.attempts||[]).filter(v=>v>0),sum=a=>a.reduce((x,y)=>x+y,0);
+ const top1=(l,f,d=1)=>l.map(x=>[x,f(x)]).filter(x=>Number.isFinite(x[1])).sort((a,b)=>d*(b[1]-a[1]))[0];
+ const show=(x,label,unit)=>x?`${label(x[0])}<small>${Math.round(x[1]*10)/10} ${unit}</small>`:'Not enough data';
+ const ev=e=>EV[e],cn=c=>esc(c.name),pct=(a,b)=>b?(a/b*100).toFixed(1)+'%':'n/a';
+ const best={},pbs=[];
+ all.forEach(r=>['best','average'].forEach(k=>{const v=r[k],key=r.event_id+k;if(v>0&&(!best[key]||v<=best[key])){best[key]=v;pbs.push({r,k,e:r.event_id,d:day(byId[r.competition_id].start_date)})}}));
+ const pb=pbs.filter(x=>rs.includes(x.r)),pbAt=c=>pb.filter(x=>x.r.competition_id==c.id);
+ const window_=n=>Math.max(0,...pb.map(a=>pb.filter(b=>b.d>=a.d&&b.d<a.d+n).length));
+ const t0=Date.UTC(Y,0,1)/864e5,recent=pbs.filter(x=>x.d<t0+366);
+ const drought=Math.max(0,...recent.slice(1).map((x,i)=>x.d>=t0?x.d-recent[i].d:0));
+ const sameGap=top1(events,e=>{const l=recent.filter(x=>x.e==e);return Math.max(...l.slice(1).map((x,i)=>x.d>=t0?x.d-l[i].d:0))});
+ let run=0,longest=0;cs.forEach(c=>{run=pbAt(c).length?run+1:0;longest=Math.max(longest,run)});
+ const singleAvg=e=>Math.abs((P[e]?.single?.world_rank??NaN)-(P[e]?.average?.world_rank??NaN));
+ const rank=e=>P[e]?.single?.country_rank;
+ const next=e=>rank(e)-([1000,500,100,50,10,1].find(t=>rank(e)>t)??rank(e));
+ const gainOf=e=>{for(const k of ['average','best']){const before=Math.min(...all.filter(r=>r.event_id==e&&r[k]>0&&+byId[r.competition_id].start_date.slice(0,4)<Y).map(r=>r[k])),now=Math.min(...mine(e).filter(r=>r[k]>0).map(r=>r[k]));if(isFinite(before)&&isFinite(now))return Math.max(0,(before-now)/before*100)}return NaN};
+ const improved=events.filter(e=>e!='333mbf'&&gainOf(e)>0);
+ const firstLast=e=>{const l=mine(e).filter(r=>r.best>0&&e!='333mbf');if(l.length<2)return NaN;const a=l[0].best,z=l.at(-1).best;return(a-z)/a*100};
+ const spread=e=>{const v=solves(mine(e)).sort((a,b)=>a-b);return v.length>4&&e!='333mbf'&&e!='333fm'?(v[v.length>>1]-v[0])/v[v.length>>1]*100:NaN};
+ const closeness=c=>{const d=at(c).filter(r=>r.best>0&&r.event_id!='333mbf').map(r=>(r.best/best[r.event_id+'best']-1)*100);return d.length?sum(d)/d.length:NaN};
+ const unusual=top1(rs.filter(r=>!['333fm','333mbf'].includes(r.event_id)).flatMap(r=>{const v=solves(mine(r.event_id));if(v.length<8)return[];const m=sum(v)/v.length,s=Math.sqrt(sum(v.map(x=>(x-m)**2))/v.length);return(r.attempts||[]).filter(x=>x>0&&s).map(x=>({r,x,z:Math.abs(x-m)/s}))}),o=>o.z);
+ const known=new Set(),faces={},rivals={};
+ cs.forEach(c=>{const l=compResults[c.id]||[],ids=[...new Set(l.map(r=>r.wca_id).filter(x=>x&&x!=me))];
+  faces[c.id]={old:ids.filter(x=>known.has(x)).length,fresh:ids.filter(x=>!known.has(x)).length};ids.forEach(x=>known.add(x));
+  const keys=new Set(at(c).map(r=>r.event_id+r.round_type_id));
+  l.forEach(r=>{if(r.wca_id&&r.wca_id!=me&&keys.has(r.event_id+r.round_type_id))(rivals[r.wca_id]??={name:r.name,n:0}).n++})});
+ const rival=Object.values(rivals).sort((a,b)=>b.n-a.n)[0];
+ const places=cs.flatMap(c=>at(c).map(r=>{const n=uniq((compResults[c.id]||[]).filter(x=>x.event_id==r.event_id&&x.round_type_id==r.round_type_id).map(x=>x.wca_id));return n?r.pos/n*100:NaN})).filter(Number.isFinite);
+ const percent=events.map(e=>W?.events[e]&&P[e]?.single?(1-(P[e].single.world_rank-1)/W.events[e].ranked)*100:NaN).filter(Number.isFinite);
+ const allResults=W?sum(Object.values(W.events).map(x=>x.results)):0;
+ const pop=e=>W?.events[e]?(mine(e).length/rs.length)/(W.events[e].results/allResults):NaN;
+ const versus=(e,m)=>m==null?NaN:gainOf(e)-m;
+ const pairs=cs.flatMap(c=>[...new Set(at(c).map(r=>r.event_id))].map(e=>pbAt(c).some(x=>x.e==e)));
+ const main=topOf(count(rs,r=>r.event_id))[0],bestComp=top1(cs,c=>pbAt(c).length);
+
+ box.innerHTML=sec('y','Niche and unusual',grid([
+  ['Specialized in, compared with the world',show(top1(events,pop),ev,'× the worldwide share')],
+  ['Improved most against the world median',show(top1(improved,e=>versus(e,W?.events[e]?.gain)),ev,'percentage points ahead')],
+  ['Improved most against your country',show(top1(improved,e=>versus(e,W?.nations[info.person.country_iso2]?.gain[e])),ev,'percentage points ahead')],
+  ['Barely touched',show(top1(events,e=>mine(e).length,-1),ev,'rounds')],['Improved despite least rounds',show(top1(improved,e=>mine(e).length,-1),ev,'rounds')],
+  ['Biggest single / average world rank gap',show(top1(events,singleAvg),ev,'places')],
+  ['Closest to national top 10',show(top1(events.filter(e=>rank(e)>10),e=>rank(e)-10,-1),ev,'places away')],['Furthest from next rank milestone',show(top1(events,next),ev,'places')],
+  ['Biggest best to median gap',show(top1(events,spread),ev,'% apart')],['Most improved, first to last result',show(top1(events,firstLast),ev,'% faster')],
+  ['Highest share of events with a PB',show(top1(cs,c=>uniq(pbAt(c).map(x=>x.e))/uniq(at(c).map(r=>r.event_id))*100),cn,'%')],
+  ['Most rounds',show(top1(cs,c=>at(c).length),cn,'rounds')],['Most DNFs',show(top1(cs,c=>at(c).flatMap(r=>r.attempts||[]).filter(v=>v==-1).length),cn,'DNFs')],
+  ['Fewest successful solves',show(top1(cs,c=>solves(at(c)).length,-1),cn,'solves')],['Results closest to your PBs',show(top1(cs,closeness,-1),cn,'% off on average')],
+  ['Most familiar faces',show(top1(cs,c=>faces[c.id].old),cn,'people from earlier comps')],['Most new faces this year',show(top1(cs,c=>faces[c.id].fresh),cn,'people')],
+  ['Most PBs in 30 / 90 days',`${window_(30)} / ${window_(90)}`],['Longest PB drought',drought+' days'],['Longest wait in one event',show(sameGap,ev,'days')],['Comps in a row with a PB',longest],
+  ['Total successful solve time',Math.round(sum(solves(rs.filter(r=>!['333fm','333mbf'].includes(r.event_id))))/100)+' seconds'],
+  ['Solves from your main event',pct(solves(mine(main)).length,solves(rs).length)],['PBs from your best comp',pct(bestComp?.[1]??0,pb.length)],
+  ['Competitions in your home country',pct(cs.filter(c=>c.country_iso2==info.person.country_iso2).length,cs.length)],
+  ['Averages that beat your PB',pb.filter(x=>x.k=='average').length],['PBs per competition',(pb.length/cs.length).toFixed(1)],['PBs per 100 solves',(pb.length/Math.max(1,solves(rs).length)*100).toFixed(1)],
+  ['PB conversion (comp and event)',pct(pairs.filter(Boolean).length,pairs.length)],['Average placing within the field',places.length?'Top '+Math.round(sum(places)/places.length)+'%':'n/a'],
+  ['Average world percentile',percent.length?(sum(percent)/percent.length).toFixed(1)+'%':'Needs world file'],
+  ['Most unusual solve',unusual?`${time(unusual[0].x,unusual[0].r.event_id)} ${EV[unusual[0].r.event_id]}<small>${esc(byId[unusual[0].r.competition_id].name)}</small>`:'Not enough data'],
+  ['Most often in the same rounds',rival?`${esc(rival.name)}<small>${rival.n} of their results</small>`:'None']],'t'));
 }
 </script></body></html>
